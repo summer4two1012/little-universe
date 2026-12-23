@@ -480,7 +480,7 @@ export function render() {
 
       ${hasGames ? `<section class="ins-card ins-wide">
         <div class="ins-head"><span class="ins-no">09</span><h2>玩过的世界</h2><span class="en">Press Start</span></div>
-        <p class="ins-lead">你在 Steam 上留下评测的游戏有 <b>${d.gameReviewed}</b> 款，累计游玩 <b>${gameHours}</b> 小时${d.topGames[0] ? `；花时间最多的是《${esc(d.topGames[0].c.title)}》（${d.topGames[0].hours} 小时）` : ''}。${d.gameGenres[0] ? `玩得最多的类型是 <b>${esc(d.gameGenres[0][0])}</b>（${d.gameGenres[0][1]} 款）——和你爱看的电影一样，你偏爱的始终是那些把故事放在第一位的小体量作品。` : ''}</p>
+        <p class="ins-lead">你在 Steam 上有 <b>${d.games.length}</b> 款游戏${d.playedGames.length ? `，其中 ${d.playedGames.length} 款玩过、累计 <b>${gameHours}</b> 小时` : ''}${d.topGames[0] ? `；花时间最多的是《${esc(d.topGames[0].c.title)}》（${d.topGames[0].hours} 小时）` : ''}${d.gameGenres[0] ? `，最常玩的类型是 <b>${esc(d.gameGenres[0][0])}</b>（${d.gameGenres[0][1]} 款）` : ''}。${d.gameReviewed ? `你还为 ${d.gameReviewed} 款游戏写下了评测。` : ''}</p>
         <div class="ins-two-col">
           <div>
             <div class="ins-subhead">游玩时长 TOP 8 <small>小时</small></div>
@@ -492,7 +492,7 @@ export function render() {
             ${d.gameRecent.length ? `<div class="ins-subhead" style="margin-top:12px">最近在玩</div><div class="ins-recent-games">${d.gameRecent.slice(0, 4).map((c) => { const rr = getRecordForContent(c.id) || {}; const h = rr.playtime_minutes ? Math.round((rr.playtime_minutes / 60) * 10) / 10 : 0; return `<button type="button" class="tag sage" data-action="ins-open" data-id="${esc(c.id)}" style="border:none;cursor:pointer">${esc(c.title)}${h ? ` · ${h}h` : ''}</button>`; }).join('')}</div>` : ''}
           </div>
         </div>
-        <p class="ins-note">按你公开的 Steam 评测与游玩时长统计（2026-12 抓取）：评测 ${d.gameReviewed} 条，游玩时长取评测页显示的「总时数」；游戏按评测 / 最近游玩日期计入年度柱图。你还有 ${d.wantPlay.length} 款游戏在「想玩」清单里。</p>
+        <p class="ins-note">按 Steam Web API 的完整游戏库统计（${d.games.length} 款，2026-12-23 同步）：游玩时长为 Steam 记录的总时长；评测 ${d.gameReviewed} 条。游戏按评测日期 / 最后游玩日期计入年度柱图；另有 ${d.wantPlay.length} 款在「想玩」清单里（未玩过的已拥有游戏 + 愿望单）。</p>
       </section>` : ''}
 
       <section class="ins-card">

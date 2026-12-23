@@ -1,16 +1,22 @@
 // Little Universe · 首页：个人宇宙的入口
 
 import {
-  getDB, addJournal, getRecordForContent, getContent, getCollection, getCollectionItems,
+  getDB, logReview, getRecordForContent, getContent, getCollection, getCollectionItems,
 } from '../store.js';
 import { esc, fmtDate, toast, icon, todayISO } from '../ui.js';
-import { JOURNAL_TYPE_MAP } from '../data/presets.js';
+import { REVIEW_KINDS } from '../data/presets.js';
 import { posterCardHTML, noteCardHTML, noteMeta, coverHTML, starsHTML } from '../views.js';
 import { openContentDetail, openContentForm } from '../features/content.js';
 import { navigate } from '../app.js';
 
 let recallKey = null;
-let captureType = 'thought';
+let quickKind = 'film';
+
+const QUICK_PLACEHOLDER = {
+  film: '刚看完的是什么电影？写下名字',
+  book: '刚读完的是什么书？写下名字',
+  game: '刚玩完 / 通关的是什么游戏？写下名字',
+};
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
@@ -35,11 +41,8 @@ function orbitBadgeHTML() {
   </svg>`;
 }
 
-function captureTypesHTML() {
-  return ['thought', 'observation', 'quote', 'moment', 'link'].map((key) => {
-    const t = JOURNAL_TYPE_MAP[key];
-    return `<button type="button" class="seal-chip${key === captureType ? ' active' : ''}" data-type="${key}" aria-pressed="${key === captureType}"><span class="seal">${t.seal}</span>${t.label}</button>`;
-  }).join('');
+function captureKindsHTML() {
+  return REVIEW_KINDS.map((k) => `<button type="button" class="seal-chip${k.key === quickKind ? ' active' : ''}" data-kind="${k.key}" data-type="${k.key}" aria-pressed="${k.key === quickKind}"><span class="seal">${k.seal}</span>${k.label}</button>`).join('');
 }
 
 function pickRecall(db) {
@@ -152,17 +155,17 @@ export function render(ctx) {
       <div class="orbit-wrap">${orbitBadgeHTML()}</div>
     </section>
 
-    <section class="capture-card" aria-label="快速记录">
+    <section class="capture-card" aria-label="快速记短评">
       <div class="capture-top">
-        <span class="capture-title"><span class="pen-dot"></span>此刻，记下点什么</span>
+        <span class="capture-title"><span class="pen-dot"></span>刚看完 / 读完 / 玩过？记两句</span>
         <span class="capture-date">${esc(fmtDate(todayISO()))}</span>
       </div>
-      <textarea class="textarea" id="home-capture-body" rows="3" placeholder="一句话、一个念头、一个瞬间……（${esc(JOURNAL_TYPE_MAP[captureType].hint)}）" aria-label="记录内容"></textarea>
-      <input class="input" id="home-capture-url" type="url" inputmode="url" placeholder="粘贴链接地址 https://…" style="display:none;margin-bottom:4px" aria-label="链接地址">
-      <div class="capture-types" id="home-capture-types">${captureTypesHTML()}</div>
+      <div class="capture-types" id="home-capture-types">${captureKindsHTML()}</div>
+      <input class="input" id="home-capture-title" placeholder="${esc(QUICK_PLACEHOLDER[quickKind])}" aria-label="作品名" autocomplete="off" style="margin-bottom:8px">
+      <textarea class="textarea" id="home-capture-body" rows="3" placeholder="两三句感受就行：最打动你的、最想吐槽的、一句台词……" aria-label="短评"></textarea>
       <div class="capture-foot">
-        <span class="capture-hint"><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> 保存 · 只写一句也可以</span>
-        <button type="button" class="btn btn-primary" id="home-capture-save">${icon('pen', 16)} 收进来</button>
+        <span class="capture-hint"><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> 记下 · 收藏里已有同名作品会自动同步短评</span>
+        <button type="button" class="btn btn-primary" id="home-capture-save">${icon('pen', 16)} 记下短评</button>
       </div>
       <div class="quick-add-row">
         <span class="capture-hint" style="margin-right:2px">或者，先记一部作品：</span>
@@ -275,59 +278,46 @@ export function render(ctx) {
 
 export function mount(root, ctx) {
   const ta = root.querySelector('#home-capture-body');
-  const urlInput = root.querySelector('#home-capture-url');
-  const typeWrap = root.querySelector('#home-capture-types');
+  const titleInput = root.querySelector('#home-capture-title');
+  const kindWrap = root.querySelector('#home-capture-types');
   const saveBtn = root.querySelector('#home-capture-save');
 
-  const syncPlaceholder = () => {
-    if (ta) ta.placeholder = `一句话、一个念头、一个瞬间……（${JOURNAL_TYPE_MAP[captureType].hint}）`;
-    if (urlInput) urlInput.style.display = captureType === 'link' ? '' : 'none';
-  };
-
-  if (typeWrap) {
-    typeWrap.addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-type]');
+  if (kindWrap) {
+    kindWrap.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-kind]');
       if (!b) return;
-      captureType = b.dataset.type;
-      typeWrap.innerHTML = captureTypesHTML();
-      syncPlaceholder();
+      quickKind = b.dataset.kind;
+      kindWrap.innerHTML = captureKindsHTML();
+      if (titleInput) titleInput.placeholder = QUICK_PLACEHOLDER[quickKind] || QUICK_PLACEHOLDER.film;
     });
   }
 
   const save = () => {
-    if (!ta) return;
+    if (!ta || !titleInput) return;
+    const title = titleInput.value.trim();
     const body = ta.value.trim();
-    const url = urlInput ? urlInput.value.trim() : '';
-    if (!body && !url) {
-      toast('写点什么再收进来吧', { icon: 'info' });
-      ta.focus();
-      return;
-    }
+    if (!title) { toast('先写下作品名', { icon: 'info' }); titleInput.focus(); return; }
+    if (!body) { toast('写两句感受再记下吧', { icon: 'info' }); ta.focus(); return; }
     try {
-      addJournal({
-        entry_type: captureType,
-        body,
-        url: captureType === 'link' ? url : '',
-        entry_date: todayISO(),
-        tags: [],
-        links: [],
-      });
+      const res = logReview({ kind: quickKind, title, body });
+      titleInput.value = '';
       ta.value = '';
-      if (urlInput) urlInput.value = '';
-      toast('已收进随手记');
+      if (res.matched && res.content) toast(`已记下短评，并同步到《${res.content.title}》`, { icon: 'check' });
+      else toast('已记下短评 · 收藏里还没有同名作品，等新数据同步时会自动匹配', { icon: 'check', duration: 4200 });
     } catch (err) {
       toast(err.message || '保存失败', { icon: 'info' });
     }
   };
   if (saveBtn) saveBtn.addEventListener('click', save);
-  if (ta) {
-    ta.addEventListener('keydown', (e) => {
+  [ta, titleInput].forEach((el) => {
+    if (!el) return;
+    el.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
         e.preventDefault();
         save();
       }
     });
-  }
+  });
 
   const page = root.querySelector('.page');
   if (!page) return;

@@ -389,6 +389,15 @@ export function saveContentDetail(contentId, recordId, contentPatch, recordPatch
       const ri = d.records.findIndex((r) => r.id === newRecord.id);
       if (ri >= 0) d.records[ri] = newRecord;
       else d.records.push(newRecord);
+      // 如果这部作品有同步的短评随手记，在收藏里改了短评也回写到随手记，保持两边一致
+      const reviewNow = String(newRecord.review || '').trim();
+      if (record && String(record.review || '').trim() !== reviewNow) {
+        d.journal.forEach((j) => {
+          if (j.entry_type !== 'review') return;
+          if (!(j.links || []).some((l) => l.type === 'content' && l.id === contentId)) return;
+          if (String(j.body || '').trim() !== reviewNow) { j.body = reviewNow; j.updated_at = nowISO(); }
+        });
+      }
     }
   });
   return { content: newContent, record: newRecord };
@@ -464,6 +473,7 @@ export function updateJournal(id, patch) {
     updated.created_at = base.created_at;
     d.journal[idx] = updated;
     updated.tags.forEach((name) => ensureTagIn(d, name));
+    syncReviewEntriesIn(d);
   });
   return updated;
 }
@@ -482,14 +492,23 @@ export function deleteJournal(id) {
 
 /**
  * 短评随手记 ↔ 收藏 的同步：
- * 找到「还没关联到收藏」的短评（target 为 film/book/game），按标题在收藏里匹配并补上关联；
- * 并把短评 / 评分 / 日期补进收藏记录里空缺的字段（不覆盖用户后来在收藏里改过的内容）。
- * 返回发生变化的条目数。
+ * - 找到「还没关联到收藏」的短评（target 为 film/book/game），按作品名（含原名）在收藏里匹配并补上关联；
+ * - 短评以随手记为准同步进收藏记录：写入 review；状态若还是「想看 / 想读 / 想玩」则改为看过 / 读过 / 玩过；补上标记 / 看完日期。
+ * 返回发生变化的条目数。启动 / 导入 / 恢复备份 / 新增作品 / 改短评后都会调用。
  */
 function syncReviewEntriesIn(d) {
   let changed = 0;
   const now = nowISO();
-  d.journal.forEach((j) => {
+  // 按时间先后处理：同一部作品有多条短评时，最新的一条为准
+  const reviews = d.journal
+    .filter((j) => j && j.entry_type === 'review')
+    .slice()
+    .sort((a, b) => {
+      const d1 = String(a.entry_date || '').localeCompare(String(b.entry_date || ''));
+      if (d1 !== 0) return d1;
+      return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    });
+  reviews.forEach((j) => {
     if (!j || j.entry_type !== 'review') return;
     const target = j.target || {};
     const type = target.content_type;
@@ -501,7 +520,7 @@ function syncReviewEntriesIn(d) {
     if (!content) {
       const nt = normTitle(target.title || j.title || '');
       if (!nt) return;
-      content = d.contents.find((c) => c.content_type === type && normTitle(c.title) === nt) || null;
+      content = d.contents.find((c) => c.content_type === type && (normTitle(c.title) === nt || (c.original_title && normTitle(c.original_title) === nt))) || null;
       if (!content) return;
       j.links = [...links.filter((l) => l.type !== 'content'), { type: 'content', id: content.id }];
       j.updated_at = now;
@@ -523,12 +542,47 @@ function syncReviewEntriesIn(d) {
       return;
     }
     let recChanged = false;
-    if (j.body && !(rec.review || '').trim()) { rec.review = j.body; recChanged = true; }
-    if (j.rating && !rec.personal_rating) { rec.personal_rating = j.rating; recChanged = true; }
-    if (j.entry_date && !rec.finished_at && !rec.marked_at) { rec.marked_at = j.entry_date; rec.finished_at = j.entry_date; recChanged = true; }
+    const body = String(j.body || '').trim();
+    if (body && String(rec.review || '').trim() !== body) { rec.review = body; recChanged = true; }
+    if (j.rating && Number(rec.personal_rating) !== Number(j.rating)) { rec.personal_rating = j.rating; recChanged = true; }
+    const want = ['want_to_watch', 'want_to_read', 'want_to_play', '', null, undefined];
+    if (want.includes(rec.status)) { rec.status = doneStatus(type); recChanged = true; }
+    if (j.entry_date) {
+      if (!rec.marked_at) { rec.marked_at = j.entry_date; recChanged = true; }
+      if (!rec.finished_at) { rec.finished_at = j.entry_date; recChanged = true; }
+    }
     if (recChanged) { rec.updated_at = now; changed += 1; }
   });
   return changed;
+}
+
+/**
+ * 记一条作品短评（随手记 / 首页快速记录共用）：
+ * 纯文本作品名 + 分类 + 短评；若收藏里已有同名作品则立即关联并同步，
+ * 否则先留在随手记里「待匹配」，等新数据同步进来时由 syncReviewEntriesIn 自动补上。
+ */
+export function logReview({ kind, title, body, date } = {}) {
+  const type = ['film', 'book', 'game'].includes(kind) ? kind : 'film';
+  const t = String(title || '').trim();
+  const b = String(body || '').trim();
+  const d0 = normalizeDate(date) || todayISO();
+  if (!t) throw new Error('先写下作品名');
+  if (!b) throw new Error('写两句感受再记下吧');
+  let entry = null;
+  commit((d) => {
+    const nt = normTitle(t);
+    const content = d.contents.find((c) => c.content_type === type && (normTitle(c.title) === nt || (c.original_title && normTitle(c.original_title) === nt))) || null;
+    entry = cleanJournal({
+      entry_type: 'review', body: b, entry_date: d0,
+      target: { content_type: type, title: content ? content.title : t },
+      links: content ? [{ type: 'content', id: content.id }] : [],
+    });
+    d.journal.unshift(entry);
+    syncReviewEntriesIn(d);
+  });
+  const link = (entry.links || []).find((l) => l.type === 'content');
+  const content = link ? db.contents.find((c) => c.id === link.id) || null : null;
+  return { entry, matched: !!content, content };
 }
 
 /** 手动触发一次同步（导入 / 恢复备份 / 新增收藏后自动调用；也可以由页面主动调用） */

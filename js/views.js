@@ -126,7 +126,7 @@ export function reviewCardHTML(entry, { showActions = true, highlight = false } 
     : `<div class="cover-fallback" style="--c-bg:#E4D6BE;--c-fg:#463D33"><span class="cf-top">NOTE</span><span class="cf-title">${esc(title)}</span></div>`;
   const syncText = c
     ? `已同步到收藏 · ${statusLabel(kind, rec.status)}`
-    : (kind === 'other' ? '随手记 · 不进入收藏' : '待同步 · 收藏里还没有这部作品');
+    : (kind === 'other' ? '随手记 · 不进入收藏' : '待匹配 · 新数据同步后会自动匹配');
   return `<article class="entry review-entry${highlight ? ' highlight' : ''}" data-entry-id="${esc(entry.id)}">
     <div class="rv-card">
       <button type="button" class="rv-cover cover-box" data-action="${c ? 'open-content' : 'edit-note'}" data-id="${esc(c ? c.id : entry.id)}" aria-label="查看《${esc(title)}》">${cover}</button>

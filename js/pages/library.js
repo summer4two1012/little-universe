@@ -309,12 +309,12 @@ export function render(ctx) {
   const ledeText = kind === 'book'
     ? '读到一半的书也可以先放在「在读」里。'
     : kind === 'game'
-      ? '玩过的、在玩的、想玩的，都算数。游玩时长与评测来自你的 Steam 公开资料，评分由你自己打。'
+      ? '玩过的、在玩的、想玩的，都算数。游玩时长与评测来自你的 Steam 账号，评分由你自己打。'
       : '看过的、想看的，都算数。';
   const noteText = kind === 'book'
     ? `书籍共 ${tabContents().length} 条。豆瓣评分与「我的评分」分开保存；导入的豆瓣记录来自你提供的导出文件，不是实时同步。`
     : kind === 'game'
-      ? `游戏共 ${tabContents().length} 条。游玩时长、类型与 Steam 评测文字来自你公开的 Steam 资料（2026-12 抓取），不是实时同步；「我的评分」由你自己打。`
+      ? `游戏共 ${tabContents().length} 条（Steam 已拥有游戏 + 愿望单）。游玩时长、类型与评测来自你的 Steam 账号（2026-12-23 通过 Steam Web API 与公开评测同步），不是实时同步；「我的评分」由你自己打。`
       : `电影共 ${tabContents().length} 条。豆瓣评分与「我的评分」分开保存；导入的豆瓣记录来自你提供的导出文件，不是实时同步。`;
 
   return `<div class="page library-page">

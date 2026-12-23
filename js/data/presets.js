@@ -11,14 +11,16 @@ export const JOURNAL_TYPES = [
 
 export const JOURNAL_TYPE_MAP = Object.fromEntries(JOURNAL_TYPES.map((t) => [t.key, t]));
 
-/** 短评随手记的「这是什么」分类 */
+/** 短评随手记的「这是什么」分类（录入只有 书 / 电影 / 游戏；「其他」仅用于兼容旧数据） */
 export const REVIEW_KINDS = [
   { key: 'film', label: '电影', seal: '影', color: 'red' },
   { key: 'book', label: '书', seal: '书', color: 'blue' },
   { key: 'game', label: '游戏', seal: '游', color: 'sage' },
-  { key: 'other', label: '其他', seal: '他', color: 'mustard' },
 ];
-export const REVIEW_KIND_MAP = Object.fromEntries(REVIEW_KINDS.map((k) => [k.key, k]));
+export const REVIEW_KIND_MAP = {
+  ...Object.fromEntries(REVIEW_KINDS.map((k) => [k.key, k])),
+  other: { key: 'other', label: '其他', seal: '他', color: 'mustard' },
+};
 
 export const STATUS_META = {
   film: [

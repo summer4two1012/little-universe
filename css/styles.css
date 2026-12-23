@@ -1855,7 +1855,7 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .review-composer { padding-bottom: 14px; }
 .rv-kinds { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; }
 .rv-work { position: relative; }
-.rv-title-input { font-family: var(--serif); font-size: 17px; font-weight: 700; height: 46px; }
+.rv-title-input { font-family: var(--serif); font-size: 17px; font-weight: 700; height: 46px; margin-bottom: 10px; }
 .rv-suggest {
   position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30;
   background: var(--paper-2); border: 1px solid var(--line); border-radius: 12px;
