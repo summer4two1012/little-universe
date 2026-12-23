@@ -97,7 +97,7 @@ export function openSettings() {
     <div class="set-section">
       <h4>${icon('upload', 17)} 从 JSON 备份恢复</h4>
       <p>恢复会<b>覆盖当前全部数据</b>。恢复前建议先导出一次当前数据。</p>
-      <p style="font-size:12px;color:var(--muted);line-height:1.7">换了手机或浏览器？数据只保存在各自设备的浏览器里，不会跟着链接同步——把之前在旧设备导出的 JSON 备份发到这台设备（例如用飞书 / 微信传文件），在这里选择它恢复即可。</p>
+      <p style="font-size:12px;color:var(--muted);line-height:1.7">换了手机或浏览器、清过缓存？直接重新打开链接，会自动从云端读取最新数据；也可以用之前在旧设备导出的 JSON 备份在这里手动恢复。</p>
       <div class="btn-row">
         <label class="btn btn-line btn-sm" style="cursor:pointer">${icon('upload', 14)} 选择备份文件（.json）
           <input type="file" id="set-restore-file" accept=".json,application/json" style="display:none">
