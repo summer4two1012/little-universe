@@ -31,6 +31,10 @@ function tabContents() {
   return getDB().contents.filter((c) => c.content_type === state.tab);
 }
 
+function creatorTokens(c) {
+  return String(c.creator || '').split(/\s*[\/、,，]\s*/).map((s) => s.replace(/^\[[^\]]+\]\s*/, '').replace(/\s*等$/, '').trim()).filter(Boolean);
+}
+
 function norm(s) {
   return String(s || '').toLowerCase();
 }
@@ -55,7 +59,7 @@ function filtered() {
     if (state.year !== 'all' && String(c.year || '') !== state.year) return;
     if (state.genre !== 'all' && !(c.genres || []).includes(state.genre)) return;
     if (state.country !== 'all' && (c.country_or_region || '') !== state.country) return;
-    if (state.creator !== 'all' && (c.creator || '') !== state.creator) return;
+    if (state.creator !== 'all' && !creatorTokens(c).includes(state.creator)) return;
     if (state.minRating !== 'all') {
       const min = Number(state.minRating);
       if (!rec.personal_rating || rec.personal_rating < min) return;
@@ -121,7 +125,7 @@ function filterOptionsHTML() {
   const years = uniqueSorted(items.map((c) => c.year));
   const genres = uniqueSorted(items.flatMap((c) => c.genres || []));
   const countries = uniqueSorted(items.map((c) => c.country_or_region));
-  const creators = uniqueSorted(items.map((c) => c.creator));
+  const creators = uniqueSorted(items.flatMap((c) => creatorTokens(c)));
   const opt = (val, label, current) => `<option value="${esc(val)}"${String(current) === String(val) ? ' selected' : ''}>${esc(label)}</option>`;
   return `
     <select class="select" data-filter="status" aria-label="按状态筛选">
@@ -256,6 +260,20 @@ export function render(ctx) {
     state.status = 'all'; state.year = 'all'; state.genre = 'all'; state.country = 'all';
     state.creator = 'all'; state.minRating = 'all'; state.q = '';
     resetLimit();
+  }
+  // 从数据画像点导演 / 作者名字进来：清掉其它筛选，只按该影人 / 类型筛选
+  if (ctx.query.creator || ctx.query.genre) {
+    state.status = 'all'; state.year = 'all'; state.genre = 'all'; state.country = 'all';
+    state.creator = 'all'; state.minRating = 'all'; state.q = ''; state.sort = 'added';
+    resetLimit();
+    if (ctx.query.creator) {
+      const exists = tabContents().some((c) => creatorTokens(c).includes(ctx.query.creator));
+      if (exists) state.creator = ctx.query.creator;
+    }
+    if (ctx.query.genre) {
+      const exists = tabContents().some((c) => (c.genres || []).includes(ctx.query.genre));
+      if (exists) state.genre = ctx.query.genre;
+    }
   }
   if (ctx.query.view === 'list' || ctx.query.view === 'wall') state.view = ctx.query.view;
   searchBound = false;

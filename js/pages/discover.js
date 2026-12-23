@@ -9,13 +9,15 @@ import {
   esc, icon, toast, confirmDialog, openModal, debounce, normalizeDate, todayISO, hashString,
 } from '../ui.js';
 import { THEMES, THEME_MAP, JOURNAL_TYPE_MAP } from '../data/presets.js';
-import { posterCardHTML, noteCardHTML, coverHTML, safeUrl, tagColor } from '../views.js';
+import { posterCardHTML, noteCardHTML, coverHTML, safeUrl, tagColor, starsHTML } from '../views.js';
 import { openContentDetail } from '../features/content.js';
 import { navigate } from '../app.js';
 
 const TINTS = ['#F3DFD6', '#F5E6C2', '#E2E8D8', '#DCE6EA', '#EBDDE1', '#EFE4D0'];
 
 let connPair = null;
+let collFilter = 'all';
+const CAT_ORDER = ['主题', '类型', '影人', '年代', '书单', '互文'];
 
 export function title(ctx) {
   const path = (ctx.route && ctx.route.path) || '';
@@ -165,10 +167,15 @@ function collectionCardHTML(c) {
   const items = getCollectionItems(c.id);
   const covers = items.filter((i) => i.item_type === 'content').map((i) => getContent(i.item_id)).filter(Boolean).slice(0, 3);
   const bookCount = items.filter((i) => i.item_type === 'journal').length;
+  const badge = c.source === 'curated'
+    ? `<span class="badge">${esc(c.category || '策展')}策展</span>`
+    : (c.source === 'sample' ? '<span class="badge red">初始样例</span>' : '');
   return `<a class="collection-card" href="#/collections/${esc(c.id)}">
     <span class="cc-mark" style="--tint:${esc(c.tint || '#F5E6C2')}"></span>
-    <div class="cc-top"><span class="cc-title">${esc(c.title)}</span>${c.source === 'sample' ? '<span class="badge red">初始样例</span>' : ''}</div>
+    <div class="cc-top"><span class="cc-title">${esc(c.title)}</span>${badge}</div>
+    ${(c.subtitle || c.en) ? `<div class="cc-sub">${esc(c.subtitle || '')}${c.en ? ` <i>${esc(c.en)}</i>` : ''}</div>` : ''}
     <p class="cc-desc">${esc(c.description || '还没有写专题说明。')}</p>
+    ${(c.motifs || []).length ? `<div class="cc-motifs">${c.motifs.slice(0, 4).map((m) => `<span class="tag">${esc(m)}</span>`).join('')}</div>` : ''}
     <div class="cc-foot">
       <span class="cc-stack">${covers.map((fc) => `<span class="cover-box mini-cover" style="display:inline-block;position:relative;overflow:hidden">${coverHTML(fc)}</span>`).join('')}</span>
       <span class="cc-count">${items.length} 条内容${bookCount ? ` · ${bookCount} 条手记` : ''} →</span>
@@ -193,7 +200,21 @@ function renderDiscover() {
 
     <div class="section-head"><span class="sec-no">02</span><h2>我的专题</h2><span class="sec-rule"></span><span class="sec-more">${db.collections.length} 个</span></div>
     ${db.collections.length
-      ? `<div class="collection-grid">${db.collections.map(collectionCardHTML).join('')}</div>`
+      ? `${(() => {
+        const all = db.collections;
+        const cats = [];
+        all.forEach((c) => { const k = c.category || '专题'; if (!cats.includes(k)) cats.push(k); });
+        cats.sort((a, b) => ((CAT_ORDER.indexOf(a) + 1) || 99) - ((CAT_ORDER.indexOf(b) + 1) || 99));
+        if (collFilter !== 'all' && !cats.includes(collFilter)) collFilter = 'all';
+        const shown = collFilter === 'all' ? all : all.filter((c) => (c.category || '专题') === collFilter);
+        const chips = cats.length > 1
+          ? `<div class="coll-filter" role="tablist" aria-label="按类别筛选专题">
+              <button type="button" class="chip${collFilter === 'all' ? ' active' : ''}" data-action="coll-filter" data-cat="all">全部 <span class="cnt">${all.length}</span></button>
+              ${cats.map((k) => `<button type="button" class="chip${collFilter === k ? ' active' : ''}" data-action="coll-filter" data-cat="${esc(k)}">${esc(k)} <span class="cnt">${all.filter((c) => (c.category || '专题') === k).length}</span></button>`).join('')}
+            </div>`
+          : '';
+        return `${chips}<div class="collection-grid">${shown.map(collectionCardHTML).join('')}</div>`;
+      })()}`
       : `<div class="empty"><span class="empty-mark">题</span><h3>还没有自己的专题</h3><p>「女性电影作者」「孤独的建筑」「日本城市流行文化」……任何让你想继续收集下去的题目都可以。</p><div class="empty-actions"><button type="button" class="btn btn-primary btn-sm" data-action="new-collection">＋ 新建专题</button></div></div>`}
 
     <div style="margin-top:30px">${connectionHTML()}</div>
@@ -269,14 +290,40 @@ function collectionItemRow(it, collId) {
 }
 
 function renderCollection(coll) {
-  const items = getCollectionItems(coll.id).filter((it) => (it.item_type === 'content' && getContent(it.item_id)) || (it.item_type === 'journal' && getDB().journal.some((j) => j.id === it.item_id)));
-  const contentItems = items.filter((i) => i.item_type === 'content');
-  const journalItems = items.filter((i) => i.item_type === 'journal');
+  const allItems = getCollectionItems(coll.id).filter((it) => (it.item_type === 'content' && getContent(it.item_id)) || (it.item_type === 'journal' && getDB().journal.some((j) => j.id === it.item_id)));
+  const contentItems = allItems.filter((i) => i.item_type === 'content');
+  const journalItems = allItems.filter((i) => i.item_type === 'journal');
+  const hasNotes = contentItems.some((it) => it.note);
+  const kindName = coll.source === 'curated' ? '策展专题 · Curated Collection' : 'Collection · 专题';
+
+  const removeBtn = (type, id, label) => `<button type="button" class="ci-remove" data-action="coll-remove" data-coll="${esc(coll.id)}" data-type="${type}" data-id="${esc(id)}" aria-label="${esc(label)}">${icon('close', 15)}</button>`;
+
+  const curationList = `<ol class="curation-list">${contentItems.map((it, i) => {
+    const c = getContent(it.item_id);
+    const rec = getRecordForContent(c.id) || {};
+    const meta = [c.content_type === 'book' ? '书籍' : '电影', c.year, c.creator].filter(Boolean).join(' · ');
+    return `<li class="curation-item">
+      <span class="cur-no">${String(i + 1).padStart(2, '0')}</span>
+      <button type="button" class="cur-cover cover-box" data-action="open-content" data-id="${esc(c.id)}" aria-label="查看《${esc(c.title)}》">${coverHTML(c)}</button>
+      <div class="cur-main">
+        <div class="cur-head">
+          <button type="button" class="cur-title" data-action="open-content" data-id="${esc(c.id)}">${esc(c.title)}</button>
+          ${rec.personal_rating ? starsHTML(rec.personal_rating) : ''}
+        </div>
+        <div class="cur-meta">${esc(meta)}</div>
+        ${it.note ? `<p class="cur-note">${esc(it.note)}</p>` : ''}
+      </div>
+      ${removeBtn('content', c.id, `从专题移除《${c.title}》`)}
+    </li>`;
+  }).join('')}</ol>`;
+
   return `<div class="page collection-page">
     <div class="collection-hero">
-      <a href="#/discover" class="kicker">← 探索 · Collection</a>
+      <a href="#/discover" class="kicker">← 探索 · ${coll.source === 'curated' ? '策展专题' : 'Collection'}</a>
       <h1 class="cc-title">${esc(coll.title)}</h1>
+      ${(coll.subtitle || coll.en) ? `<div class="cc-subtitle">${esc(coll.subtitle || '')}${coll.en ? ` <i>${esc(coll.en)}</i>` : ''}</div>` : ''}
       <p class="cc-desc">${esc(coll.description || '还没有写专题说明。')}</p>
+      ${(coll.motifs || []).length ? `<div class="cur-motifs">${coll.motifs.map((m) => `<span class="tag ${tagColor(m)}">${esc(m)}</span>`).join('')}</div>` : ''}
       <div class="collection-actions">
         <button type="button" class="btn btn-primary" data-action="coll-add" data-coll="${esc(coll.id)}">${icon('plus', 16)} 添加条目</button>
         <button type="button" class="btn btn-line btn-sm" data-action="coll-edit" data-coll="${esc(coll.id)}">${icon('edit', 14)} 编辑专题</button>
@@ -284,16 +331,16 @@ function renderCollection(coll) {
       </div>
     </div>
 
-    ${items.length ? `
+    ${allItems.length ? `
       ${contentItems.length ? `<div class="coll-section">
-        <div class="section-head"><span class="sec-no">A</span><h2>作品</h2><span class="sec-rule"></span><span class="sec-more">${contentItems.length} 部</span></div>
-        <div class="poster-wall">${contentItems.map((it) => {
+        <div class="section-head"><span class="sec-no">A</span><h2>${hasNotes ? '展签 · 为什么它们在一起' : '作品'}</h2><span class="sec-rule"></span><span class="sec-more">${contentItems.length} 部${coll.source === 'curated' ? ' · 只选你看过 / 读过的' : ''}</span></div>
+        ${hasNotes ? curationList : `<div class="poster-wall">${contentItems.map((it) => {
           const c = getContent(it.item_id);
           const rec = getRecordForContent(c.id) || {};
           return `<div style="position:relative">${posterCardHTML(c, rec, { showSample: true })}
             <button type="button" class="ci-remove" data-action="coll-remove" data-coll="${esc(coll.id)}" data-type="content" data-id="${esc(c.id)}" aria-label="从专题移除《${esc(c.title)}》" style="position:absolute;top:4px;left:4px;background:rgba(251,247,239,.92);border-radius:50%;width:26px;height:26px;display:grid;place-items:center;z-index:2;box-shadow:var(--shadow-s)">${icon('close', 14)}</button>
           </div>`;
-        }).join('')}</div>
+        }).join('')}</div>`}
       </div>` : ''}
       ${journalItems.length ? `<div class="coll-section">
         <div class="section-head"><span class="sec-no">B</span><h2>手记</h2><span class="sec-rule"></span><span class="sec-more">${journalItems.length} 条</span></div>
@@ -312,7 +359,7 @@ function renderCollection(coll) {
       <div class="empty-actions"><button type="button" class="btn btn-primary btn-sm" data-action="coll-add" data-coll="${esc(coll.id)}">＋ 添加第一条</button></div>
     </div>`}
 
-    <div class="storage-note">${icon('info', 14)}<span>专题只是把已有内容聚在一起，不会复制原条目；原条目删除后，专题里的关联会自动移除。</span></div>
+    <div class="storage-note">${icon('info', 14)}<span>${coll.source === 'curated' ? '策展专题只从你看过 / 读过的作品里挑选；展签是为这部作品单独写的“它为什么在这里”。' : '专题只是把已有内容聚在一起，不会复制原条目；原条目删除后，专题里的关联会自动移除。'}</span></div>
   </div>`;
 }
 
@@ -577,6 +624,11 @@ export function mount(root, ctx) {
     if (!el) return;
     const action = el.dataset.action;
 
+    if (action === 'coll-filter') {
+      collFilter = el.dataset.cat || 'all';
+      ctx.refresh();
+      return;
+    }
     if (action === 'new-collection') {
       openCollectionForm({
         onDone: (created) => { navigate(`/collections/${created.id}`); },

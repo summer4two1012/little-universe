@@ -124,7 +124,12 @@ export function render(ctx) {
   const recentNotes = [...notes]
     .sort((a, b) => String(b.entry_date || b.created_at).localeCompare(String(a.entry_date || a.created_at)))
     .slice(0, 3);
-  const collections = [...db.collections].slice(0, 2);
+  // 首页只展示 3 个专题：有多个时按「一年中的第几天」轮换，让首页每天有点不一样
+  const allCols = db.collections;
+  const dayIdx = Math.floor((Date.now() - new Date(now.getFullYear(), 0, 0)) / 86400000);
+  const collections = allCols.length <= 3
+    ? allCols
+    : Array.from({ length: 3 }, (_, i) => allCols[(dayIdx + i) % allCols.length]);
 
   return `<div class="page home-page">
     <section class="home-hero">
@@ -171,6 +176,13 @@ export function render(ctx) {
       </a>
     </section>
 
+    ${(() => {
+      const watchedN = db.contents.filter((c) => c.content_type === 'film' && (getRecordForContent(c.id) || {}).status === 'watched').length;
+      const readN = db.contents.filter((c) => c.content_type === 'book' && (getRecordForContent(c.id) || {}).status === 'read').length;
+      if (watchedN + readN < 5) return '';
+      return `<a class="home-insight-link" href="#/insights">${icon('sparkle', 15)} <span><b>${watchedN}</b> 部电影、<b>${readN}</b> 本书算出的你：评分、类型、年代、影人与短评词云</span><em>查看数据画像 →</em></a>`;
+    })()}
+
     <div class="home-grid">
       <div>
         <div class="section-head">
@@ -210,7 +222,8 @@ export function render(ctx) {
             const covers = items.filter((i) => i.item_type === 'content').map((i) => getContent(i.item_id)).filter(Boolean).slice(0, 3);
             return `<a class="collection-card" href="#/collections/${esc(c.id)}">
               <span class="cc-mark" style="--tint:${esc(c.tint || '#F5E6C2')}"></span>
-              <div class="cc-top"><span class="cc-title">${esc(c.title)}</span>${c.source === 'sample' ? '<span class="badge red">初始样例</span>' : ''}</div>
+              <div class="cc-top"><span class="cc-title">${esc(c.title)}</span>${c.source === 'curated' ? `<span class="badge">${esc(c.category || '策展')}策展</span>` : (c.source === 'sample' ? '<span class="badge red">初始样例</span>' : '')}</div>
+              ${c.subtitle ? `<div class="cc-sub">${esc(c.subtitle)}</div>` : ''}
               <p class="cc-desc">${esc(c.description || '还没有写专题说明。')}</p>
               <div class="cc-foot">
                 <span class="cc-stack">${covers.map((fc) => `<span class="cover-box mini-cover" style="display:inline-block;position:relative;overflow:hidden">${coverHTML(fc)}</span>`).join('')}</span>

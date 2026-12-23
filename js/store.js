@@ -538,13 +538,13 @@ export function getCollectionItems(collectionId) {
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
 }
 
-export function addCollectionItem(collectionId, itemType, itemId) {
+export function addCollectionItem(collectionId, itemType, itemId, note = '') {
   const exists = db.collection_items.some((ci) => ci.collection_id === collectionId && ci.item_type === itemType && ci.item_id === itemId);
   if (exists) return false;
   const count = db.collection_items.filter((ci) => ci.collection_id === collectionId).length;
   commit((d) => {
     d.collection_items.push({
-      id: uid('ci'), collection_id: collectionId, item_type: itemType, item_id: itemId, sort_order: count, created_at: nowISO(),
+      id: uid('ci'), collection_id: collectionId, item_type: itemType, item_id: itemId, note: note || undefined, sort_order: count, created_at: nowISO(),
     });
     const c = d.collections.find((x) => x.id === collectionId);
     if (c) c.updated_at = nowISO();

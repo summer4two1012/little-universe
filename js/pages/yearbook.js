@@ -59,9 +59,87 @@ function topCount(items, keyFn) {
   return Array.from(map.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh'));
 }
 
+/* ------------------------------------------------------------------ */
+/* 年鉴主题：每年一套配色 / 图案 / 题记（优先用备份里的 meta.yearbook，缺省自动生成） */
+/* ------------------------------------------------------------------ */
+
+const FALLBACK_PALETTES = [
+  { bg: '#231F1A', ink: '#FBF4E6', accent: '#E9B55E', accent2: '#C4442C' },
+  { bg: '#143C3A', ink: '#F6EFE0', accent: '#E4B25F', accent2: '#D46A4C' },
+  { bg: '#1E3A5C', ink: '#F5EEDC', accent: '#E7B95C', accent2: '#D36B52' },
+  { bg: '#5A1F2A', ink: '#F7E9D8', accent: '#E6B565', accent2: '#E07A54' },
+  { bg: '#2F3A2A', ink: '#F3EEDD', accent: '#D6A84C', accent2: '#C76A45' },
+  { bg: '#2B3F52', ink: '#F4EEE0', accent: '#E7BE63', accent2: '#E2805A' },
+  { bg: '#5C3048', ink: '#F8ECDF', accent: '#E9BE6A', accent2: '#DE7F5D' },
+  { bg: '#263E4B', ink: '#F4EEE0', accent: '#E2B45E', accent2: '#D06C4A' },
+];
+const FALLBACK_MOTIFS = ['sun', 'orbit', 'rain', 'moon', 'stairs', 'wave', 'eye', 'window', 'arch', 'grid', 'stars'];
+
+function motifSVG(name) {
+  const A = 'var(--yb-accent)'; const B = 'var(--yb-accent2)'; const I = 'var(--yb-ink)';
+  switch (name) {
+    case 'sun':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true"><circle cx="142" cy="82" r="46" fill="${A}"/><path d="M18 152 H202 M40 170 H180 M64 188 H156" stroke="${B}" stroke-width="4" stroke-linecap="round"/><circle cx="62" cy="50" r="6" fill="${B}"/></svg>`;
+    case 'orbit':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true"><ellipse cx="110" cy="110" rx="96" ry="40" fill="none" stroke="${I}" stroke-width="2.4" transform="rotate(-24 110 110)" opacity=".75"/><circle cx="110" cy="110" r="48" fill="${A}"/><circle cx="192" cy="52" r="13" fill="${B}"/></svg>`;
+    case 'rain':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true">${[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `<path d="M${44 + i * 22} ${28 + (i % 3) * 18} l-14 122" stroke="${i % 2 ? A : B}" stroke-width="3.2" stroke-linecap="round" opacity="${0.55 + (i % 3) * 0.15}"/>`).join('')}<circle cx="176" cy="44" r="17" fill="${A}" opacity=".92"/></svg>`;
+    case 'moon':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true"><path d="M152 34a78 78 0 1 0 36 134 64 64 0 1 1-36-134z" fill="${A}"/>${[[46, 62, 3.4], [84, 38, 2.6], [34, 130, 2.6], [66, 176, 3.2], [188, 40, 2.2]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${B}"/>`).join('')}</svg>`;
+    case 'stairs':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true"><path d="M24 196h42v-36h42v-36h42V88h42V56" fill="none" stroke="${A}" stroke-width="13" stroke-linejoin="round" stroke-linecap="round"/><circle cx="174" cy="34" r="10" fill="${B}"/></svg>`;
+    case 'wave':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true">${[0, 1, 2, 3].map((i) => `<path d="M8 ${84 + i * 27} q30 -24 60 0 t60 0 t60 0 t30 0" fill="none" stroke="${i === 1 ? B : A}" stroke-width="4.6" stroke-linecap="round" opacity="${0.9 - i * 0.13}"/>`).join('')}<circle cx="176" cy="42" r="15" fill="${A}"/></svg>`;
+    case 'eye':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true"><path d="M14 110 Q110 34 206 110 Q110 186 14 110Z" fill="none" stroke="${I}" stroke-width="3.2"/><circle cx="110" cy="110" r="36" fill="${A}"/><circle cx="110" cy="110" r="13" fill="${I}"/><circle cx="122" cy="100" r="4" fill="${I}"/></svg>`;
+    case 'window':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true"><rect x="44" y="32" width="132" height="156" rx="4" fill="none" stroke="${I}" stroke-width="3.2"/><rect x="51" y="39" width="55" height="68" fill="${A}"/><rect x="114" y="39" width="55" height="68" fill="${B}" opacity=".85"/><rect x="51" y="115" width="55" height="66" fill="${B}" opacity=".5"/><rect x="114" y="115" width="55" height="66" fill="${A}" opacity=".5"/></svg>`;
+    case 'arch':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true">${[0, 1, 2].map((i) => `<path d="M${36 + i * 20} 198 V${116 - i * 18} a${54 - i * 18} ${54 - i * 18} 0 0 1 ${108 - i * 36} 0 V198" fill="none" stroke="${i === 1 ? B : A}" stroke-width="4.4"/>`).join('')}<circle cx="176" cy="44" r="11" fill="${A}"/></svg>`;
+    case 'grid':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true">${Array.from({ length: 36 }, (_, i) => `<circle cx="${42 + (i % 6) * 27}" cy="${46 + Math.floor(i / 6) * 27}" r="${i % 5 === 0 ? 5.2 : 2.8}" fill="${i % 5 === 0 ? B : A}"/>`).join('')}</svg>`;
+    case 'stars':
+      return `<svg class="yb-motif" viewBox="0 0 220 220" aria-hidden="true">${[[58, 62, 11], [142, 42, 6], [172, 112, 10], [82, 130, 8], [132, 170, 6], [44, 168, 4]].map(([x, y, s]) => `<path d="M${x} ${y - s} L${x + s * 0.3} ${y - s * 0.3} L${x + s} ${y} L${x + s * 0.3} ${y + s * 0.3} L${x} ${y + s} L${x - s * 0.3} ${y + s * 0.3} L${x - s} ${y} L${x - s * 0.3} ${y - s * 0.3}Z" fill="${s > 7 ? A : B}"/>`).join('')}</svg>`;
+    default:
+      return '';
+  }
+}
+
+function resolveTheme(db, year, info) {
+  const custom = db.meta && db.meta.yearbook && db.meta.yearbook[String(year)];
+  if (custom && custom.title) {
+    return {
+      ...custom,
+      palette: { ...FALLBACK_PALETTES[0], ...(custom.palette || {}) },
+      keywords: custom.keywords || [],
+      motif: custom.motif || 'orbit',
+      auto: false,
+    };
+  }
+  const n = Math.abs(Number(year) || 0);
+  const palette = FALLBACK_PALETTES[n % FALLBACK_PALETTES.length];
+  const motif = FALLBACK_MOTIFS[(n * 7) % FALLBACK_MOTIFS.length];
+  const g = info.topGenre || '';
+  const has = info.films + info.books > 0;
+  return {
+    auto: true,
+    title: g ? `${g}之年` : `${year} 年鉴`,
+    en: 'A Year in Review',
+    keywords: [g, info.films ? `${info.films} 部电影` : '', info.books ? `${info.books} 本书` : ''].filter(Boolean),
+    palette,
+    motif,
+    essay: has
+      ? `这一年，你看了 ${info.films} 部电影、读了 ${info.books} 本书${g ? `，「${g}」出现得最多` : ''}。${info.topWork ? `最高分留给了《${info.topWork}》。` : ''}数字只是路标，真正留下来的，是那些让你停下来想了一会儿的瞬间。`
+      : '这一年的页码还空着。等你看完一部电影、读完一本书，它们会自己走进来。',
+  };
+}
+
+let currentTheme = null;
+
 function summaryText(year, data) {
   const { filmItems, bookItems, notes } = data;
-  return `我的 ${year} 文化年鉴（Little Universe）：看过 ${filmItems.length} 部电影，读过 ${bookItems.length} 本书，写下 ${notes.length} 条手记。`;
+  const theme = currentTheme;
+  return `我的 ${year} 文化年鉴${theme && theme.title ? ` · ${theme.title}` : ''}（Little Universe）：看过 ${filmItems.length} 部电影，读过 ${bookItems.length} 本书，写下 ${notes.length} 条手记。`;
 }
 
 function renderYear(year, db) {
@@ -116,37 +194,60 @@ function renderYear(year, db) {
   const diffW = works.length - prevWorks;
   const diffN = notes.length - prevNotes;
 
-  const cover = `<div class="yearbook-cover">
-    <div class="yb-kicker">Little Universe Yearbook · 年度回顾</div>
+  const theme = resolveTheme(db, year, {
+    films: filmItems.length,
+    books: bookItems.length,
+    topGenre: topGenres.length ? topGenres[0][0] : '',
+    topWork: topWork ? topWork.c.title : '',
+  });
+  currentTheme = theme;
+  const p = theme.palette;
+  const pageVars = `--yb-bg:${p.bg};--yb-ink:${p.ink};--yb-accent:${p.accent};--yb-accent2:${p.accent2}`;
+
+  const cover = `<div class="yearbook-cover" style="${pageVars}">
+    <div class="yb-pattern">${motifSVG(theme.motif)}</div>
+    <div class="yb-kicker">Little Universe Yearbook · ${year}</div>
     <div class="yb-year">${year}</div>
-    <div class="yb-title">我的文化年鉴</div>
-    <div class="yb-sub">A year of films, books, notes & little moments.</div>
+    <div class="yb-title">${esc(theme.title)}</div>
+    <div class="yb-sub">${esc(theme.en || '')}</div>
     <div class="yb-stamp">PRIVATE<br>ARCHIVE<br>${year}</div>
   </div>`;
+
+  const preface = hasData && theme.essay ? `<div class="yb-preface" style="${pageVars}">
+    <div class="yb-preface-head">
+      <span class="kicker plain" style="color:var(--yb-accent2)">年度题记 · Preface</span>
+      <div class="yb-kw">${(theme.keywords || []).map((k) => `<span class="tag">${esc(k)}</span>`).join('')}</div>
+    </div>
+    <p class="yb-essay">${esc(theme.essay)}</p>
+    <div class="yb-sign">— 你的 ${year} 年文化年鉴${theme.auto ? ' · 题记由当年数据自动生成' : ''}</div>
+  </div>` : '';
+
+  const modeSwitch = `<div class="mode-switch"><a href="#/insights">数据画像</a><a href="#/yearbook" class="active" aria-current="page">年度年鉴</a></div>`;
 
   const selector = `<div class="year-selector" role="tablist" aria-label="选择年份">
     ${years.map((y) => `<button type="button" class="chip${y === year ? ' active' : ''}" data-action="yb-year" data-year="${y}" role="tab" aria-selected="${y === year}">${y} 年</button>`).join('')}
   </div>`;
 
   if (!hasData) {
-    return `<div class="page yearbook-page">
+    return `<div class="page yearbook-page" style="${pageVars}">
       <div class="page-head">
         <div>
           <p class="kicker">Yearbook · 年度回顾</p>
           <h1 class="page-title">一本只写给你看的<em>文化年鉴</em></h1>
-          <p class="lede">把一年的观看、阅读、记录和兴趣变化，整理成一本可以回看的个人年鉴。数据全部来自你自己的收藏与手记。</p>
+          <p class="lede">每一年都有自己的一张封面、一套配色和一段题记。数据全部来自你自己的收藏与手记。</p>
         </div>
+        ${modeSwitch}
       </div>
       ${selector}
       ${cover}
       <div class="empty" style="padding:34px 18px">
         <span class="empty-mark">${year}</span>
         <h3>${year} 年的年鉴还空着</h3>
-        <p>年鉴只统计「有日期」的记录：在收藏详情里填上「看完 / 读完日期」，或给随手记填上日期，它们就会出现在对应的年份里。</p>
-        <p style="font-size:12px;color:var(--faint)">目前档案馆里共有 ${db.contents.filter((c) => c.content_type === 'film').length} 部电影、${db.contents.filter((c) => c.content_type === 'book').length} 本书、${db.journal.length} 条手记；初始样例的 9 部影片没有填写日期，所以暂时不计入年鉴。</p>
+        <p>年鉴只统计「带日期」的记录：在收藏详情里填上「看完 / 读完日期」，或给随手记填上日期，它们就会出现在对应的年份里。</p>
+        <p style="font-size:12px;color:var(--faint)">目前档案馆里共有 ${db.contents.filter((c) => c.content_type === 'film').length} 部电影、${db.contents.filter((c) => c.content_type === 'book').length} 本书、${db.journal.length} 条手记。换一个年份看看，或者回到「数据画像」看全部年份的总览。</p>
         <div class="empty-actions">
-          <a class="btn btn-primary btn-sm" href="#/library">去收藏里补日期</a>
-          <a class="btn btn-line btn-sm" href="#/journal">去写一条带日期的手记</a>
+          <a class="btn btn-primary btn-sm" href="#/insights">看数据画像</a>
+          <a class="btn btn-line btn-sm" href="#/library">去收藏里补日期</a>
         </div>
       </div>
     </div>`;
@@ -158,17 +259,19 @@ function renderYear(year, db) {
     <button type="button" class="btn btn-line btn-sm" data-action="yb-print">${icon('printer', 15)} 打印 / 存为 PDF</button>
   </div>`;
 
-  return `<div class="page yearbook-page">
+  return `<div class="page yearbook-page" style="${pageVars}">
     <div class="page-head no-print">
       <div>
         <p class="kicker">Yearbook · 年度回顾</p>
         <h1 class="page-title">一本只写给你看的<em>文化年鉴</em></h1>
-        <p class="lede">把一年的观看、阅读、记录和兴趣变化，整理成一本可以回看的个人年鉴。默认私人，分享由你主动触发。</p>
+        <p class="lede">每一年都有自己的一张封面、一套配色和一段题记——它们由那一年的观看与阅读写成。默认私人，分享由你主动触发。</p>
       </div>
+      ${modeSwitch}
     </div>
     ${selector}
     ${actionBar}
     ${cover}
+    ${preface}
 
     <div class="yb-numbers">
       <div class="yb-num"><b>${filmItems.length}</b><span>部电影</span></div>
