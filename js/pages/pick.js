@@ -89,7 +89,7 @@ function drawPick() {
   state.seen.add(main.id);
   const rest = unseen.filter((c) => c.id !== main.id);
   const alts = [];
-  for (let i = 0; i < 2 && rest.length; i += 1) {
+  for (let i = 0; i < 3 && rest.length; i += 1) {
     const a = pickOne(rest, state.weighted, taste);
     alts.push(a.id);
     rest.splice(rest.indexOf(a), 1);
