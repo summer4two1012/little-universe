@@ -4,6 +4,8 @@
 
 第一版（v1.0.0）是一个 **纯静态、手机优先的响应式网页 / PWA**：没有任何后端与构建步骤，所有数据保存在浏览器本地，可以直接部署到任意 HTTPS 静态托管（GitHub Pages、Netlify、Cloudflare Pages、自己的服务器等）。
 
+**在线访问（GitHub Pages，HTTPS）：** https://summer4two1012.github.io/little-universe/
+
 ---
 
 ## 一、这一版真实完成了什么
