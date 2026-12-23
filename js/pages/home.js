@@ -1,0 +1,311 @@
+// Little Universe · 首页：个人宇宙的入口
+
+import {
+  getDB, addJournal, getRecordForContent, getContent, getCollection, getCollectionItems,
+} from '../store.js';
+import { esc, fmtDate, toast, icon, todayISO } from '../ui.js';
+import { JOURNAL_TYPE_MAP } from '../data/presets.js';
+import { posterCardHTML, noteCardHTML, noteMeta, coverHTML, starsHTML } from '../views.js';
+import { openContentDetail, openContentForm } from '../features/content.js';
+import { navigate } from '../app.js';
+
+let recallKey = null;
+let captureType = 'thought';
+
+const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+
+function greetingForHour(h) {
+  if (h < 5) return '夜深了';
+  if (h < 11) return '早上好';
+  if (h < 13) return '中午好';
+  if (h < 18) return '下午好';
+  return '晚上好';
+}
+
+function orbitBadgeHTML() {
+  return `<svg class="orbit-badge" viewBox="0 0 200 200" aria-hidden="true">
+    <defs><path id="lu-orbit-path" d="M100,100 m-80,0 a80,80 0 1,1 160,0 a80,80 0 1,1 -160,0"/></defs>
+    <ellipse cx="100" cy="100" rx="74" ry="26" fill="none" stroke="#231F1A" stroke-width="1.5" transform="rotate(-22 100 100)" opacity=".65"/>
+    <circle cx="100" cy="100" r="40" fill="#C4442C"/>
+    <text x="100" y="110" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-size="30" fill="#FBF4E6">LU</text>
+    <circle cx="163" cy="62" r="8" fill="#D9A035"/>
+    <g class="orbit-spin">
+      <text class="orbit-text"><textPath href="#lu-orbit-path" startOffset="0">A LITTLE UNIVERSE OF YOUR OWN · EST. 2026 · CAPTURE FIRST ·</textPath></text>
+    </g>
+  </svg>`;
+}
+
+function captureTypesHTML() {
+  return ['thought', 'observation', 'quote', 'moment', 'link'].map((key) => {
+    const t = JOURNAL_TYPE_MAP[key];
+    return `<button type="button" class="seal-chip${key === captureType ? ' active' : ''}" data-type="${key}" aria-pressed="${key === captureType}"><span class="seal">${t.seal}</span>${t.label}</button>`;
+  }).join('');
+}
+
+function pickRecall(db) {
+  const pool = [
+    ...db.journal.map((j) => ({ type: 'journal', id: j.id })),
+    ...db.contents.map((c) => ({ type: 'content', id: c.id })),
+  ];
+  if (!pool.length) return null;
+  if (recallKey) {
+    const same = pool.find((p) => `${p.type}:${p.id}` === recallKey);
+    if (same && pool.length === 1) return same;
+  }
+  let next;
+  let guard = 0;
+  do {
+    next = pool[Math.floor(Math.random() * pool.length)];
+    guard += 1;
+  } while (pool.length > 1 && `${next.type}:${next.id}` === recallKey && guard < 12);
+  recallKey = `${next.type}:${next.id}`;
+  return next;
+}
+
+function recallHTML(db) {
+  const pick = pickRecall(db);
+  if (!pick) {
+    return `<div class="recall">
+      <span class="kicker">抽一张 · Recall</span>
+      <p class="recall-body">档案馆才刚刚开张。等你收进第一部电影、第一条手记，这里会随机给你翻出旧东西。</p>
+      <div class="recall-foot"><span class="recall-meta">Nothing to recall yet</span></div>
+    </div>`;
+  }
+  let inner = '';
+  let meta = '';
+  if (pick.type === 'journal') {
+    const j = db.journal.find((x) => x.id === pick.id);
+    if (!j) return '';
+    const metaType = noteMeta(j);
+    inner = j.entry_type === 'quote'
+      ? `<div class="recall-body">“${esc(j.body || j.title)}”</div>`
+      : `<div class="recall-body plain">${esc((j.body || j.title || '').slice(0, 160))}</div>`;
+    meta = `${metaType.label} · ${fmtDate(j.entry_date, 'cn')} · 随手记`;
+    return `<div class="recall">
+      <span class="kicker">抽一张 · Recall</span>
+      ${inner}
+      <div class="recall-meta">${esc(meta)}</div>
+      <div class="recall-foot">
+        <button type="button" class="btn btn-sm" data-action="recall-again">${icon('shuffle', 15)} 再抽一张</button>
+        <button type="button" class="text-btn" data-action="recall-open" data-kind="journal" data-id="${esc(j.id)}" style="color:var(--mustard)">去随手记看看 →</button>
+      </div>
+    </div>`;
+  }
+  const c = getContent(pick.id);
+  if (!c) return '';
+  const r = getRecordForContent(c.id);
+  const line = (r && r.review) || c.description || '';
+  inner = `<div class="recall-body">${esc(c.title)}${c.original_title ? ` <span style="font-family:var(--latin);font-style:italic;font-size:15px;opacity:.7">${esc(c.original_title)}</span>` : ''}</div>
+    ${line ? `<p style="font-family:var(--sans);font-size:14px;line-height:1.7;opacity:.86;margin:0 0 10px">${esc(line)}</p>` : ''}`;
+  meta = [c.content_type === 'book' ? '书籍' : '电影', c.year, c.creator].filter(Boolean).join(' · ');
+  return `<div class="recall">
+    <span class="kicker">抽一张 · Recall</span>
+    ${inner}
+    <div class="recall-meta">${esc(meta)}</div>
+    <div class="recall-foot">
+      <button type="button" class="btn btn-sm" data-action="recall-again">${icon('shuffle', 15)} 再抽一张</button>
+      <button type="button" class="text-btn" data-action="open-content" data-id="${esc(c.id)}" style="color:var(--mustard)">打开这条收藏 →</button>
+    </div>
+  </div>`;
+}
+
+export function render(ctx) {
+  const db = getDB();
+  const now = new Date();
+  const hour = now.getHours();
+  const dateStr = `${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日`;
+  const films = db.contents.filter((c) => c.content_type === 'film');
+  const books = db.contents.filter((c) => c.content_type === 'book');
+  const notes = db.journal;
+
+  const recentContents = [...db.contents]
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .slice(0, 8);
+  const recentNotes = [...notes]
+    .sort((a, b) => String(b.entry_date || b.created_at).localeCompare(String(a.entry_date || a.created_at)))
+    .slice(0, 3);
+  const collections = [...db.collections].slice(0, 2);
+
+  return `<div class="page home-page">
+    <section class="home-hero">
+      <div>
+        <div class="hero-date">${esc(dateStr)} · ${WEEKDAYS[now.getDay()]}</div>
+        <h1 class="hero-title">${greetingForHour(hour)}。<br>把值得记住的事，<span class="hl">慢慢收进来。</span></h1>
+        <p class="hero-sub">这里收藏你看过的电影、读过的书，还有那些一闪而过的念头与瞬间。</p>
+        <p class="hero-en">A little universe of your own — capture first, organize later.</p>
+      </div>
+      <div class="orbit-wrap">${orbitBadgeHTML()}</div>
+    </section>
+
+    <section class="capture-card" aria-label="快速记录">
+      <div class="capture-top">
+        <span class="capture-title"><span class="pen-dot"></span>此刻，记下点什么</span>
+        <span class="capture-date">${esc(fmtDate(todayISO()))}</span>
+      </div>
+      <textarea class="textarea" id="home-capture-body" rows="3" placeholder="一句话、一个念头、一个瞬间……（${esc(JOURNAL_TYPE_MAP[captureType].hint)}）" aria-label="记录内容"></textarea>
+      <input class="input" id="home-capture-url" type="url" inputmode="url" placeholder="粘贴链接地址 https://…" style="display:none;margin-bottom:4px" aria-label="链接地址">
+      <div class="capture-types" id="home-capture-types">${captureTypesHTML()}</div>
+      <div class="capture-foot">
+        <span class="capture-hint"><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> 保存 · 只写一句也可以</span>
+        <button type="button" class="btn btn-primary" id="home-capture-save">${icon('pen', 16)} 收进来</button>
+      </div>
+      <div class="quick-add-row">
+        <span class="capture-hint" style="margin-right:2px">或者，先记一部作品：</span>
+        <button type="button" class="btn btn-line btn-sm" data-action="add-film">${icon('film', 15)} ＋ 标记电影</button>
+        <button type="button" class="btn btn-line btn-sm" data-action="add-book">${icon('book', 15)} ＋ 添加书籍</button>
+      </div>
+    </section>
+
+    <section class="stats-row" aria-label="档案馆统计">
+      <a class="stat-ticket" href="#/library" style="--tint:var(--red)">
+        <span class="st-label">电影</span><span class="st-num">${films.length}</span><span class="st-en">films</span>
+      </a>
+      <a class="stat-ticket" href="#/library?tab=book" style="--tint:var(--blue)">
+        <span class="st-label">书籍</span><span class="st-num">${books.length}</span><span class="st-en">books</span>
+      </a>
+      <a class="stat-ticket" href="#/journal" style="--tint:var(--mustard)">
+        <span class="st-label">手记</span><span class="st-num">${notes.length}</span><span class="st-en">notes</span>
+      </a>
+      <a class="stat-ticket" href="#/discover" style="--tint:var(--sage)">
+        <span class="st-label">专题</span><span class="st-num">${db.collections.length}</span><span class="st-en">collections</span>
+      </a>
+    </section>
+
+    <div class="home-grid">
+      <div>
+        <div class="section-head">
+          <span class="sec-no">01</span><h2>最近收藏</h2><span class="sec-rule"></span>
+          <a class="sec-more" href="#/library">全部收藏 →</a>
+        </div>
+        ${recentContents.length
+          ? `<div class="poster-strip">${recentContents.map((c) => posterCardHTML(c, getRecordForContent(c.id) || {}, { showSample: true })).join('')}</div>`
+          : `<div class="empty"><span class="empty-mark">藏</span><h3>收藏还是空的</h3><p>先添加一部电影或一本书，它们会以海报墙的方式留在这里。</p><div class="empty-actions"><button type="button" class="btn btn-primary btn-sm" data-action="add-film">＋ 添加电影</button></div></div>`}
+
+        <div style="height:26px"></div>
+
+        <div class="section-head">
+          <span class="sec-no">02</span><h2>最近记录</h2><span class="sec-rule"></span>
+          <a class="sec-more" href="#/journal">全部手记 →</a>
+        </div>
+        ${recentNotes.length
+          ? `<div class="note-mini-list">${recentNotes.map((j) => {
+            const meta = noteMeta(j);
+            const colorMap = { thought: 'var(--red)', observation: 'var(--mustard)', quote: 'var(--sage)', moment: 'var(--blue)', link: 'var(--plum)' };
+            return `<button type="button" class="note-mini ${esc(j.entry_type)}" data-action="open-note" data-id="${esc(j.id)}" style="--c:${colorMap[j.entry_type] || 'var(--red)'}">
+              <div class="nm-meta"><span>${esc(meta.seal)} · ${esc(meta.label)}</span><span class="dot"></span><span>${esc(fmtDate(j.entry_date, 'cn-short'))}</span></div>
+              <div class="nm-body">${esc(j.body || j.title || '')}</div>
+            </button>`;
+          }).join('')}</div>`
+          : `<div class="empty"><span class="empty-mark">记</span><h3>还没有手记</h3><p>从一句没头没尾的话开始也可以。上面的输入框，几秒就能记完。</p></div>`}
+      </div>
+
+      <div>
+        <div class="section-head">
+          <span class="sec-no">03</span><h2>正在进行的专题</h2><span class="sec-rule"></span>
+          <a class="sec-more" href="#/discover">探索 →</a>
+        </div>
+        ${collections.length
+          ? `<div class="collection-cards">${collections.map((c) => {
+            const items = getCollectionItems(c.id);
+            const covers = items.filter((i) => i.item_type === 'content').map((i) => getContent(i.item_id)).filter(Boolean).slice(0, 3);
+            return `<a class="collection-card" href="#/collections/${esc(c.id)}">
+              <span class="cc-mark" style="--tint:${esc(c.tint || '#F5E6C2')}"></span>
+              <div class="cc-top"><span class="cc-title">${esc(c.title)}</span>${c.source === 'sample' ? '<span class="badge red">初始样例</span>' : ''}</div>
+              <p class="cc-desc">${esc(c.description || '还没有写专题说明。')}</p>
+              <div class="cc-foot">
+                <span class="cc-stack">${covers.map((fc) => `<span class="cover-box mini-cover" style="display:inline-block;position:relative;overflow:hidden">${coverHTML(fc)}</span>`).join('')}</span>
+                <span class="cc-count">${items.length} 条内容 →</span>
+              </div>
+            </a>`;
+          }).join('')}</div>`
+          : `<div class="empty"><span class="empty-mark">题</span><h3>还没有专题</h3><p>去「探索」里挑一个感兴趣的主题，或者创建一个属于自己的专题。</p><div class="empty-actions"><a class="btn btn-line btn-sm" href="#/discover">去探索</a></div></div>`}
+
+        <div style="height:22px"></div>
+        <div id="home-recall">${recallHTML(db)}</div>
+      </div>
+    </div>
+
+    <div class="storage-note">
+      ${icon('lock', 14)}
+      <span>所有内容只保存在这台设备的浏览器里，不会自动跨设备同步；清理浏览器数据可能丢失。建议偶尔去右上角「设置」导出一次 JSON 备份。</span>
+    </div>
+  </div>`;
+}
+
+export function mount(root, ctx) {
+  const ta = root.querySelector('#home-capture-body');
+  const urlInput = root.querySelector('#home-capture-url');
+  const typeWrap = root.querySelector('#home-capture-types');
+  const saveBtn = root.querySelector('#home-capture-save');
+
+  const syncPlaceholder = () => {
+    if (ta) ta.placeholder = `一句话、一个念头、一个瞬间……（${JOURNAL_TYPE_MAP[captureType].hint}）`;
+    if (urlInput) urlInput.style.display = captureType === 'link' ? '' : 'none';
+  };
+
+  if (typeWrap) {
+    typeWrap.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-type]');
+      if (!b) return;
+      captureType = b.dataset.type;
+      typeWrap.innerHTML = captureTypesHTML();
+      syncPlaceholder();
+    });
+  }
+
+  const save = () => {
+    if (!ta) return;
+    const body = ta.value.trim();
+    const url = urlInput ? urlInput.value.trim() : '';
+    if (!body && !url) {
+      toast('写点什么再收进来吧', { icon: 'info' });
+      ta.focus();
+      return;
+    }
+    try {
+      addJournal({
+        entry_type: captureType,
+        body,
+        url: captureType === 'link' ? url : '',
+        entry_date: todayISO(),
+        tags: [],
+        links: [],
+      });
+      ta.value = '';
+      if (urlInput) urlInput.value = '';
+      toast('已收进随手记');
+    } catch (err) {
+      toast(err.message || '保存失败', { icon: 'info' });
+    }
+  };
+  if (saveBtn) saveBtn.addEventListener('click', save);
+  if (ta) {
+    ta.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault();
+        save();
+      }
+    });
+  }
+
+  const page = root.querySelector('.page');
+  if (!page) return;
+  page.addEventListener('click', (e) => {
+    const addFilm = e.target.closest('[data-action="add-film"]');
+    if (addFilm) { openContentForm({ kind: 'film' }); return; }
+    const addBook = e.target.closest('[data-action="add-book"]');
+    if (addBook) { openContentForm({ kind: 'book' }); return; }
+    const openC = e.target.closest('[data-action="open-content"]');
+    if (openC) { openContentDetail(openC.dataset.id); return; }
+    const again = e.target.closest('[data-action="recall-again"]');
+    if (again) {
+      const box = root.querySelector('#home-recall');
+      if (box) box.innerHTML = recallHTML(getDB());
+      return;
+    }
+    const note = e.target.closest('[data-action="open-note"]');
+    if (note) { navigate(`/journal?highlight=${encodeURIComponent(note.dataset.id)}`); return; }
+    const recOpen = e.target.closest('[data-action="recall-open"]');
+    if (recOpen) { navigate(`/journal?highlight=${encodeURIComponent(recOpen.dataset.id)}`); }
+  });
+}
