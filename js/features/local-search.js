@@ -66,7 +66,7 @@ function buildDocs() {
   const docs = [];
   db.contents.forEach((c) => {
     const rec = getRecordForContent(c.id) || {};
-    const kindName = c.content_type === 'book' ? '书籍' : '电影';
+    const kindName = c.content_type === 'book' ? '书籍' : c.content_type === 'game' ? '游戏' : '电影';
     docs.push({
       kind: 'content',
       contentType: c.content_type,
@@ -283,7 +283,7 @@ function answerRecommend(query) {
       const r = getRecordForContent(c.id) || {};
       return {
         kind: 'content', id: c.id, title: `《${c.title}》`,
-        sub: `${c.content_type === 'book' ? '书籍' : '电影'} · 状态：${statusLabel(c.content_type, r.status)} · ${[c.year, c.creator].filter(Boolean).join(' · ')}`,
+        sub: `${c.content_type === 'book' ? '书籍' : c.content_type === 'game' ? '游戏' : '电影'} · 状态：${statusLabel(c.content_type, r.status)} · ${[c.year, c.creator].filter(Boolean).join(' · ')}`,
         snippet: c.description || (c.genres || []).join(' / '), matched: [],
       };
     });
@@ -398,7 +398,7 @@ export function buildContextForLLM(query, limit = 7) {
       const r = getRecordForContent(cite.id) || {};
       if (!c) return;
       chunks.push(`[${i + 1}] 作品：《${c.title}》${c.original_title ? `（${c.original_title}）` : ''}
-类型：${c.content_type === 'book' ? '书籍' : '电影'}；年份：${c.year || '未知'}；导演/作者：${c.creator || '未知'}；国家/地区/出版信息：${c.country_or_region || c.publisher || '未知'}；类型标签：${(c.genres || []).join(' / ') || '无'}；我的评分：${r.personal_rating || '未评分'}；状态：${statusLabel(c.content_type, r.status)}；豆瓣评分：${r.platform_rating || '无'}
+类型：${c.content_type === 'book' ? '书籍' : c.content_type === 'game' ? '游戏' : '电影'}；年份：${c.year || '未知'}；导演/作者/开发商：${c.creator || '未知'}；国家/地区/出版信息：${c.country_or_region || c.publisher || '未知'}；类型标签：${(c.genres || []).join(' / ') || '无'}；我的评分：${r.personal_rating || '未评分'}；状态：${statusLabel(c.content_type, r.status)}；豆瓣评分：${r.platform_rating || '无'}
 简介：${c.description || '无'}
 我的短评：${r.review || '无'}
 我的私人笔记：${r.private_note || '无'}`);

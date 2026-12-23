@@ -7,8 +7,8 @@ import {
   getDB, getContent, getRecordForContent, findDuplicate, addContent, saveContentDetail,
   deleteContent, undoDelete,
 } from '../store.js';
-import { STATUS_META, defaultStatus } from '../data/presets.js';
-import { coverHTML, kindLabel, contentMetaLine } from '../views.js';
+import { STATUS_META, defaultStatus, statusMetaFor } from '../data/presets.js';
+import { coverHTML, kindLabel, contentMetaLine, fmtPlaytime } from '../views.js';
 import { navigate } from '../app.js';
 
 /* ------------------------------------------------------------------ */
@@ -27,12 +27,16 @@ export function openContentDetail(contentId) {
   const kind = c.content_type;
   const linkedNotes = db.journal.filter((j) => (j.links || []).some((l) => l.type === 'content' && l.id === contentId));
   const eids = c.external_ids || {};
-  const doubanUrl = eids.douban_url || (eids.douban_id ? `https://${kind === 'book' ? 'book' : 'movie'}.douban.com/subject/${eids.douban_id}/` : '');
+  const doubanUrl = kind === 'game' ? '' : (eids.douban_url || (eids.douban_id ? `https://${kind === 'book' ? 'book' : 'movie'}.douban.com/subject/${eids.douban_id}/` : ''));
+  const steamUrl = kind === 'game' && eids.steam_appid ? `https://store.steampowered.com/app/${eids.steam_appid}/` : '';
+  const hoursText = rec.playtime_minutes ? fmtPlaytime(rec.playtime_minutes) : '';
 
   let rating = rec.personal_rating || 0;
   let status = rec.status || defaultStatus(kind);
 
-  const statusBtns = STATUS_META[kind === 'book' ? 'book' : 'film'];
+  const statusBtns = statusMetaFor(kind);
+  const isBook = kind === 'book';
+  const isGame = kind === 'game';
 
   const starsInput = (val) => [1, 2, 3, 4, 5].map((i) => `<button type="button" data-star="${i}" class="${i <= val ? 'on' : ''}" aria-label="${i} 星">★</button>`).join('');
 
@@ -44,15 +48,19 @@ export function openContentDetail(contentId) {
         ${c.original_title ? `<div class="orig">${esc(c.original_title)}</div>` : ''}
         <div class="meta-line">${esc(contentMetaLine(c))}</div>
         <div class="detail-tags" style="margin-top:7px">
-          ${(c.genres || []).map((g) => `<span class="tag ${c.content_type === 'book' ? 'blue' : 'sage'}">${esc(g)}</span>`).join('')}
+          ${(c.genres || []).map((g) => `<span class="tag ${isBook ? 'blue' : isGame ? 'mustard' : 'sage'}">${esc(g)}</span>`).join('')}
           ${rec.source === 'sample' ? '<span class="badge red">初始样例</span>' : ''}
           ${rec.source === 'douban_import' ? '<span class="badge sage">来自豆瓣导入</span>' : ''}
+          ${rec.source === 'steam_import' ? '<span class="badge sage">来自 Steam 资料</span>' : ''}
+          ${hoursText ? `<span class="badge ink">已玩 ${esc(hoursText)}</span>` : ''}
+          ${isGame && rec.extra && rec.extra.steam_recommended === false ? '<span class="badge red">Steam 评测：不推荐</span>' : ''}
+          ${isGame && rec.extra && rec.extra.steam_recommended === true ? '<span class="badge mustard">Steam 评测：推荐</span>' : ''}
         </div>
         <div class="score-line">
           <span class="stars-input" id="dt-stars">${starsInput(rating)}</span>
-          ${rec.platform_rating ? `<span class="badge mustard">豆瓣评分 ${esc(rec.platform_rating)}</span>` : ''}
+          ${rec.platform_rating && !isGame ? `<span class="badge mustard">豆瓣评分 ${esc(rec.platform_rating)}</span>` : ''}
         </div>
-        <button type="button" class="text-btn muted" data-act="edit-info" style="margin-top:6px">编辑作品资料（标题、导演、封面等）</button>
+        <button type="button" class="text-btn muted" data-act="edit-info" style="margin-top:6px">编辑作品资料（标题、${isBook ? '作者' : isGame ? '开发商' : '导演'}、封面等）</button>
       </div>
     </div>
 
@@ -65,11 +73,11 @@ export function openContentDetail(contentId) {
 
     <div class="detail-row2">
       <div class="field"><label for="dt-marked">标记日期</label><input class="input input-sm" type="date" id="dt-marked" value="${esc(rec.marked_at || '')}"></div>
-      <div class="field"><label for="dt-finished">${kind === 'book' ? '读完日期' : '看完日期'}</label><input class="input input-sm" type="date" id="dt-finished" value="${esc(rec.finished_at || '')}"></div>
+      <div class="field"><label for="dt-finished">${isBook ? '读完日期' : isGame ? '玩完 / 通关日期' : '看完日期'}</label><input class="input input-sm" type="date" id="dt-finished" value="${esc(rec.finished_at || '')}"></div>
     </div>
 
     <div class="field">
-      <label for="dt-review">短评 <span>${kind === 'book' ? '读后的一句感受' : '看完的一句话'}</span></label>
+      <label for="dt-review">短评 <span>${isBook ? '读后的一句感受' : isGame ? '玩后的一句感受' : '看完的一句话'}</span></label>
       <textarea class="textarea" id="dt-review" rows="2" placeholder="一句话也行…">${esc(rec.review || '')}</textarea>
     </div>
     <div class="field">
@@ -86,6 +94,7 @@ export function openContentDetail(contentId) {
     </div>
 
     ${doubanUrl ? `<div style="font-size:12px"><span class="db-label">豆瓣条目 </span><a class="douban-link" href="${esc(doubanUrl)}" target="_blank" rel="noopener noreferrer">${esc(doubanUrl)}</a></div>` : ''}
+    ${steamUrl ? `<div style="font-size:12px"><span class="db-label">Steam 条目 </span><a class="douban-link" href="${esc(steamUrl)}" target="_blank" rel="noopener noreferrer">${esc(steamUrl)}</a></div>` : ''}
     ${rec.source === 'sample' && !rec.marked_at ? '<p class="hint" style="font-size:11.5px;color:var(--faint);line-height:1.6">这是一条初始样例（来自你特别提到的影片），不是完整豆瓣数据。补充日期与笔记后，它会出现在年度回顾里。</p>' : ''}
   `;
 
@@ -209,7 +218,7 @@ function resizeImageFile(file, maxW = 400) {
 
 export function openContentForm({ kind: initialKind = 'film', content = null } = {}) {
   const editing = !!content;
-  let kind = content ? content.content_type : (initialKind === 'book' ? 'book' : 'film');
+  let kind = content ? content.content_type : (['book', 'game'].includes(initialKind) ? initialKind : 'film');
   const rec = editing ? (getRecordForContent(content.id) || {}) : {};
 
   let values = {
@@ -231,32 +240,36 @@ export function openContentForm({ kind: initialKind = 'film', content = null } =
     private_note: rec.private_note || '',
     douban_id: content && content.external_ids ? (content.external_ids.douban_id || '') : '',
     douban_url: content && content.external_ids ? (content.external_ids.douban_url || '') : '',
+    steam_appid: content && content.external_ids ? (content.external_ids.steam_appid || '') : '',
   };
 
   let ref = null;
 
   function formHTML() {
-    const statuses = STATUS_META[kind === 'book' ? 'book' : 'film'];
+    const statuses = statusMetaFor(kind);
     if (!statuses.some((s) => s.key === values.status)) values.status = defaultStatus(kind);
+    const isBook = kind === 'book';
+    const isGame = kind === 'game';
     return `
       ${editing ? '' : `<div class="field"><span class="field-label">类型</span>
         <div class="seg" id="f-kind" style="align-self:flex-start">
           <button type="button" data-kind="film" class="${kind === 'film' ? 'active' : ''}">${icon('film', 15)} 电影</button>
           <button type="button" data-kind="book" class="${kind === 'book' ? 'active' : ''}">${icon('book', 15)} 书籍</button>
+          <button type="button" data-kind="game" class="${kind === 'game' ? 'active' : ''}">${icon('game', 15)} 游戏</button>
         </div></div>`}
 
       <div class="field">
-        <label for="f-title">${kind === 'book' ? '书名' : '片名'} <span>必填</span></label>
-        <input class="input" id="f-title" value="${esc(values.title)}" placeholder="${kind === 'book' ? '例如：百年孤独' : '例如：花样年华'}" autocomplete="off">
+        <label for="f-title">${isBook ? '书名' : isGame ? '游戏名' : '片名'} <span>必填</span></label>
+        <input class="input" id="f-title" value="${esc(values.title)}" placeholder="${isBook ? '例如：百年孤独' : isGame ? '例如：奥伯拉丁的回归' : '例如：花样年华'}" autocomplete="off">
       </div>
 
       <div class="detail-row2">
         <div class="field">
-          <label for="f-creator">${kind === 'book' ? '作者' : '导演'}</label>
-          <input class="input" id="f-creator" value="${esc(values.creator)}" placeholder="${kind === 'book' ? '作者' : '导演'}" autocomplete="off">
+          <label for="f-creator">${isBook ? '作者' : isGame ? '开发商' : '导演'}</label>
+          <input class="input" id="f-creator" value="${esc(values.creator)}" placeholder="${isBook ? '作者' : isGame ? '开发商 / 工作室' : '导演'}" autocomplete="off">
         </div>
         <div class="field">
-          <label for="f-year">${kind === 'book' ? '出版年份' : '上映年份'}</label>
+          <label for="f-year">${isBook ? '出版年份' : isGame ? '发行年份' : '上映年份'}</label>
           <input class="input" id="f-year" type="number" inputmode="numeric" min="1000" max="2100" value="${esc(values.year)}" placeholder="选填">
         </div>
       </div>
@@ -277,26 +290,26 @@ export function openContentForm({ kind: initialKind = 'film', content = null } =
       </div>
 
       <div class="field">
-        <label for="f-review">${kind === 'book' ? '短评 / 读后感受' : '短评'} <span>选填</span></label>
+        <label for="f-review">${isBook ? '短评 / 读后感受' : isGame ? '短评 / 玩后感受' : '短评'} <span>选填</span></label>
         <textarea class="textarea" id="f-review" rows="2" style="min-height:64px" placeholder="一句话也可以">${esc(values.review)}</textarea>
       </div>
 
       <details class="ai-config">
-        <summary>更多信息（原名、类型、封面、豆瓣链接…）<span class="chev">${icon('chevron', 16)}</span></summary>
+        <summary>更多信息（原名、类型、封面、${isGame ? 'Steam 链接' : '豆瓣链接'}…）<span class="chev">${icon('chevron', 16)}</span></summary>
         <div class="ai-config-body">
           <div class="detail-row2">
             <div class="field">
-              <label for="f-orig">${kind === 'book' ? '原作名' : '原名 / 外文名'}</label>
+              <label for="f-orig">${isBook ? '原作名' : isGame ? '英文名 / 原名' : '原名 / 外文名'}</label>
               <input class="input" id="f-orig" value="${esc(values.original_title)}" placeholder="选填">
             </div>
             <div class="field">
-              <label for="f-region">${kind === 'book' ? '出版信息（出版社等）' : '国家 / 地区'}</label>
-              <input class="input" id="f-region" value="${esc(kind === 'book' ? values.publisher : values.country_or_region)}" placeholder="选填">
+              <label for="f-region">${isBook ? '出版信息（出版社等）' : isGame ? '发行商 / 平台' : '国家 / 地区'}</label>
+              <input class="input" id="f-region" value="${esc(isBook || isGame ? values.publisher : values.country_or_region)}" placeholder="选填">
             </div>
           </div>
           <div class="field">
             <label for="f-genres">类型 / 标签 <span>用 / 或逗号分隔</span></label>
-            <input class="input" id="f-genres" value="${esc(values.genres)}" placeholder="${kind === 'book' ? '小说 / 魔幻现实主义' : '剧情 / 悬疑'}">
+            <input class="input" id="f-genres" value="${esc(values.genres)}" placeholder="${isBook ? '小说 / 魔幻现实主义' : isGame ? '冒险 / 独立 / 角色扮演' : '剧情 / 悬疑'}">
           </div>
           <div class="field">
             <label for="f-cover">封面 / 海报链接 <span>没有封面也可以，会生成一张文字占位封面</span></label>
@@ -307,7 +320,10 @@ export function openContentForm({ kind: initialKind = 'film', content = null } =
             </label>
             <span class="hint">上传的图片会在本地压缩到宽 400px 后保存，不上传到任何服务器。</span>
           </div>
-          <div class="detail-row2">
+          ${isGame ? `<div class="field">
+            <label for="f-steam">Steam AppID <span>选填，用于生成商店链接（如 653530）</span></label>
+            <input class="input" id="f-steam" value="${esc(values.steam_appid)}" placeholder="数字 AppID" inputmode="numeric" autocomplete="off">
+          </div>` : `<div class="detail-row2">
             <div class="field">
               <label for="f-douban-url">豆瓣链接 <span>选填</span></label>
               <input class="input" id="f-douban-url" value="${esc(values.douban_url)}" placeholder="https://…">
@@ -316,14 +332,14 @@ export function openContentForm({ kind: initialKind = 'film', content = null } =
               <label for="f-platform">豆瓣评分 <span>0–10，与你自己的评分分开存</span></label>
               <input class="input" id="f-platform" type="number" step="0.1" min="0" max="10" value="${esc(values.platform_rating)}" placeholder="选填">
             </div>
-          </div>
+          </div>`}
           <div class="detail-row2">
             <div class="field">
               <label for="f-marked">标记日期</label>
               <input class="input" type="date" id="f-marked" value="${esc(values.marked_at)}">
             </div>
             <div class="field">
-              <label for="f-finished">${kind === 'book' ? '读完日期' : '看完日期'}</label>
+              <label for="f-finished">${isBook ? '读完日期' : isGame ? '玩完 / 通关日期' : '看完日期'}</label>
               <input class="input" type="date" id="f-finished" value="${esc(values.finished_at)}">
             </div>
           </div>
@@ -349,24 +365,27 @@ export function openContentForm({ kind: initialKind = 'film', content = null } =
       const yearRaw = v('#f-year').trim();
       const region = v('#f-region').trim();
       const isBook = kind === 'book';
+      const isGame = kind === 'game';
+      const toPublisher = isBook || isGame;
       return {
         title,
         original_title: v('#f-orig').trim(),
         year: yearRaw ? Number(yearRaw) : null,
         creator: v('#f-creator').trim(),
-        country_or_region: isBook ? '' : region,
-        publisher: isBook ? region : '',
+        country_or_region: toPublisher ? '' : region,
+        publisher: toPublisher ? region : '',
         genres: v('#f-genres'),
         cover_url: v('#f-cover').trim(),
         description: v('#f-desc').trim(),
         personal_rating: Number(values.personal_rating) || 0,
-        platform_rating: v('#f-platform').trim(),
+        platform_rating: isGame ? '' : v('#f-platform').trim(),
         status: values.status,
         marked_at: normalizeDate(v('#f-marked')),
         finished_at: normalizeDate(v('#f-finished')),
         review: v('#f-review').trim(),
         private_note: v('#f-note').trim(),
-        douban_url: v('#f-douban-url').trim(),
+        douban_url: isGame ? '' : v('#f-douban-url').trim(),
+        steam_appid: isGame ? v('#f-steam').trim() : '',
       };
     };
 
@@ -457,7 +476,11 @@ export function openContentForm({ kind: initialKind = 'film', content = null } =
 
       if (editing) {
         const patchContent = { ...contentData };
-        if (v.douban_url || (content.external_ids && content.external_ids.douban_id)) {
+        if (kind === 'game') {
+          patchContent.external_ids = { ...(content.external_ids || {}) };
+          if (v.steam_appid) patchContent.external_ids.steam_appid = v.steam_appid;
+          else delete patchContent.external_ids.steam_appid;
+        } else if (v.douban_url || (content.external_ids && content.external_ids.douban_id)) {
           patchContent.external_ids = { ...(content.external_ids || {}) };
           if (v.douban_url) patchContent.external_ids.douban_url = v.douban_url;
         }
@@ -469,8 +492,8 @@ export function openContentForm({ kind: initialKind = 'film', content = null } =
       }
 
       // 新增：先查重
-      const doubanIdMatch = v.douban_url.match(/subject\/(\d+)/);
-      const dup = findDuplicate(kind, { title: v.title, year: yearNum, creator: v.creator, douban_id: doubanIdMatch ? doubanIdMatch[1] : '' });
+      const doubanIdMatch = (v.douban_url || '').match(/subject\/(\d+)/);
+      const dup = findDuplicate(kind, { title: v.title, year: yearNum, creator: v.creator, douban_id: doubanIdMatch ? doubanIdMatch[1] : '', steam_appid: v.steam_appid || '' });
       if (dup) {
         ref.close();
         toast(`收藏里已有《${dup.title}》，已为你打开它的详情`, { icon: 'info' });
@@ -478,19 +501,21 @@ export function openContentForm({ kind: initialKind = 'film', content = null } =
         return;
       }
       const external_ids = {};
-      if (v.douban_url) {
+      if (kind === 'game') {
+        if (v.steam_appid) external_ids.steam_appid = v.steam_appid;
+      } else if (v.douban_url) {
         external_ids.douban_url = v.douban_url;
         const m = v.douban_url.match(/subject\/(\d+)/);
         if (m) external_ids.douban_id = m[1];
       }
       addContent(kind, { ...contentData, external_ids }, { ...recordData, source: 'manual' });
       ref.close();
-      toast(kind === 'book' ? `《${v.title}》已放进书架` : `《${v.title}》已收进收藏`);
+      toast(kind === 'book' ? `《${v.title}》已放进书架` : kind === 'game' ? `《${v.title}》已收进游戏收藏` : `《${v.title}》已收进收藏`);
     });
   }
 
   ref = openModal({
-    title: editing ? `编辑${kindLabel(kind)}资料` : (kind === 'book' ? '添加一本书' : '添加一部电影'),
+    title: editing ? `编辑${kindLabel(kind)}资料` : (kind === 'book' ? '添加一本书' : kind === 'game' ? '添加一款游戏' : '添加一部电影'),
     sub: editing ? '修改后点「保存修改」' : '只有标题是必填，其他可以慢慢补',
     body: '',
     foot: `<button type="button" class="btn btn-line" data-act="cancel">取消</button>

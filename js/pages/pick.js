@@ -6,7 +6,7 @@ import { coverHTML, starsHTML } from '../views.js';
 import { openContentDetail } from '../features/content.js';
 
 const state = {
-  type: 'all',          // all | film | book
+  type: 'all',          // all | film | book | game
   genre: 'all',
   weighted: false,
   currentId: null,
@@ -19,11 +19,19 @@ const state = {
 const normName = (s) => s.replace(/^\[[^\]]+\]\s*/, '').replace(/\s*等$/, '').trim();
 const splitCreators = (c) => Array.from(new Set(String(c.creator || '').split(/\s*[\/、,，]\s*/).map(normName).filter(Boolean)));
 const isBook = (c) => c.content_type === 'book';
+const isGame = (c) => c.content_type === 'game';
+const kindText = (c) => (isBook(c) ? '书' : isGame(c) ? '游戏' : '电影');
+const wantStatus = { film: 'want_to_watch', book: 'want_to_read', game: 'want_to_play' };
+const doneStatus = { film: 'watched', book: 'read', game: 'played' };
+const doneWord = { film: '看过了', book: '读过了', game: '玩过了' };
+const doneBadge = { film: '看过', book: '读过', game: '玩过' };
+const wantWord = { film: '想看', book: '想读', game: '想玩' };
 
 function wantPool(db, recOf) {
   return db.contents.filter((c) => {
     const r = recOf.get(c.id) || {};
-    return (c.content_type === 'film' && r.status === 'want_to_watch') || (c.content_type === 'book' && r.status === 'want_to_read');
+    const want = wantStatus[c.content_type];
+    return want && r.status === want;
   });
 }
 
@@ -68,8 +76,11 @@ function pickOne(list, weighted, taste) {
 
 function candidates(db, recOf) {
   let pool = wantPool(db, recOf);
-  if (state.type === 'film' || state.type === 'book') pool = pool.filter((c) => c.content_type === state.type);
-  if (state.type !== 'book' && state.genre !== 'all') pool = pool.filter((c) => c.content_type === 'film' && (c.genres || []).includes(state.genre));
+  if (state.type === 'film' || state.type === 'book' || state.type === 'game') pool = pool.filter((c) => c.content_type === state.type);
+  if (state.type !== 'book' && state.genre !== 'all') {
+    const gType = state.type === 'game' ? 'game' : 'film';
+    pool = pool.filter((c) => c.content_type === gType && (c.genres || []).includes(state.genre));
+  }
   return pool;
 }
 
@@ -113,7 +124,7 @@ function pickReason(c) {
       .sort((a, b) => ((getRecordForContent(b.id) || {}).personal_rating || 0) - ((getRecordForContent(a.id) || {}).personal_rating || 0))[0];
     parts.push(`和你看过并喜欢的${ref ? `《${ref.title}》` : '电影'}共享「${info.overlap.slice(0, 2).join(' / ')}」`);
   }
-  if (info.sameCreator) parts.push(`${isBook(c) ? '作者' : '导演'} ${info.sameCreator} 的作品你给过 4 星以上`);
+  if (info.sameCreator) parts.push(`${isBook(c) ? '作者' : isGame(c) ? '开发商' : '导演'} ${info.sameCreator} 的作品你给过 4 星以上`);
   if (info.sameCountry && parts.length < 2) parts.push(`来自你偏爱的 ${info.sameCountry}`);
   if (!parts.length) return '口味加权这一次没有找到明显重合，于是随机光临';
   return parts.join('；');
@@ -131,9 +142,10 @@ export function render(ctx) {
   const pool = wantPool(db, recOf);
   const filmWant = pool.filter((c) => c.content_type === 'film').length;
   const bookWant = pool.filter((c) => c.content_type === 'book').length;
+  const gameWant = pool.filter((c) => c.content_type === 'game').length;
 
   // 从首页 / 画像带参数进来：设置类型并自动抽一次；随后清掉 query，避免刷新时重复抽
-  if (ctx.query.type === 'film' || ctx.query.type === 'book' || ctx.query.type === 'all') state.type = ctx.query.type;
+  if (['film', 'book', 'game', 'all'].includes(ctx.query.type)) state.type = ctx.query.type;
   if (ctx.query.draw === '1') {
     drawPick();
     try { history.replaceState(null, '', `#/pick${state.type !== 'all' ? `?type=${state.type}` : ''}`); } catch { /* ignore */ }
@@ -142,37 +154,44 @@ export function render(ctx) {
   }
 
   const filmPool = pool.filter((c) => c.content_type === 'film');
+  const gamePool = pool.filter((c) => c.content_type === 'game');
+  const genreSource = state.type === 'game' ? gamePool : filmPool;
   const genreCounts = new Map();
-  filmPool.forEach((c) => (c.genres || []).forEach((g) => genreCounts.set(g, (genreCounts.get(g) || 0) + 1)));
+  genreSource.forEach((c) => (c.genres || []).forEach((g) => genreCounts.set(g, (genreCounts.get(g) || 0) + 1)));
   const GENRE_WHITELIST = new Set(['剧情', '喜剧', '动作', '爱情', '科幻', '动画', '悬疑', '惊悚', '恐怖', '犯罪', '同性', '音乐', '歌舞', '历史', '战争', '传记', '冒险', '奇幻', '武侠', '古装', '家庭', '儿童', '运动', '纪录片', '真人秀', '脱口秀', '情色', '黑色电影', '短片', '灾难', '西部', '荒诞', '戏曲', '舞台艺术', '音乐剧']);
-  const topGenres = Array.from(genreCounts.entries()).filter(([g]) => GENRE_WHITELIST.has(g)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh')).slice(0, 12);
+  const GAME_GENRE_SKIP = new Set(['免费开玩', '抢先体验']);
+  const topGenres = Array.from(genreCounts.entries())
+    .filter(([g]) => (state.type === 'game' ? !GAME_GENRE_SKIP.has(g) : GENRE_WHITELIST.has(g)))
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh')).slice(0, 12);
 
   const cur = state.currentId ? getContent(state.currentId) : null;
   const curRec = cur ? (getRecordForContent(cur.id) || {}) : {};
-  const curDone = cur ? (isBook(cur) ? ['read', 'reading', 'paused'].includes(curRec.status) : ['watched', 'watching', 'paused'].includes(curRec.status)) : false;
-  const poolCountForType = state.type === 'film' ? filmWant : state.type === 'book' ? bookWant : filmWant + bookWant;
+  const curKind = cur ? cur.content_type : 'film';
+  const curDone = cur ? ['watched', 'watching', 'read', 'reading', 'played', 'playing', 'paused'].includes(curRec.status) : false;
+  const poolCountForType = state.type === 'film' ? filmWant : state.type === 'book' ? bookWant : state.type === 'game' ? gameWant : filmWant + bookWant + gameWant;
   const genrePoolCount = (state.type !== 'book' && state.genre !== 'all')
-    ? filmPool.filter((c) => (c.genres || []).includes(state.genre)).length
+    ? genreSource.filter((c) => (c.genres || []).includes(state.genre)).length
     : 0;
+  const kindCls = curKind === 'book' ? 'blue' : curKind === 'game' ? 'mustard' : 'red';
 
   const cover = cur ? `<div class="pick-cover cover-box">${coverHTML(cur)}</div>` : '';
   const stage = cur ? `<article class="pick-card">
       ${cover}
       <div class="pick-info">
         <div class="pick-kicker">
-          <span class="badge ${isBook(cur) ? 'blue' : 'red'}">${isBook(cur) ? '书 · 想读' : '电影 · 想看'}</span>
+          <span class="badge ${kindCls}">${kindText(cur)} · ${wantWord[curKind] || '想看'}</span>
           ${curRec.personal_rating ? starsHTML(curRec.personal_rating) : ''}
-          ${curDone ? `<span class="badge sage">已${isBook(cur) ? '读' : '看'}过 ✓</span>` : ''}
+          ${curDone ? `<span class="badge sage">已${doneBadge[curKind] || '看过'} ✓</span>` : ''}
         </div>
         <h2 class="pick-title">${esc(cur.title)}</h2>
         ${cur.original_title ? `<div class="pick-orig">${esc(cur.original_title)}</div>` : ''}
-        <div class="pick-meta">${esc([cur.year, cur.creator, isBook(cur) ? (cur.publisher || '') : (cur.country_or_region || '')].filter(Boolean).join(' · '))}</div>
-        ${(cur.genres || []).length ? `<div class="pick-tags">${cur.genres.slice(0, 6).map((g) => `<span class="tag ${isBook(cur) ? 'blue' : 'sage'}">${esc(g)}</span>`).join('')}</div>` : ''}
+        <div class="pick-meta">${esc([cur.year, cur.creator, isBook(cur) || isGame(cur) ? (cur.publisher || '') : (cur.country_or_region || '')].filter(Boolean).join(' · '))}</div>
+        ${(cur.genres || []).length ? `<div class="pick-tags">${cur.genres.slice(0, 6).map((g) => `<span class="tag ${curKind === 'book' ? 'blue' : curKind === 'game' ? 'mustard' : 'sage'}">${esc(g)}</span>`).join('')}</div>` : ''}
         ${cur.description ? `<p class="pick-desc">${esc(cur.description)}</p>` : ''}
         <p class="pick-reason">${icon('sparkle', 13)} ${esc(pickReason(cur))}</p>
         <div class="pick-card-actions">
           <button type="button" class="btn btn-line btn-sm" data-action="pick-open" data-id="${esc(cur.id)}">打开详情</button>
-          ${curDone ? `<span class="pick-done-note">已从${isBook(cur) ? '想读' : '想看'}清单移出</span>` : `<button type="button" class="btn btn-ghost btn-sm" data-action="pick-done" data-id="${esc(cur.id)}">${isBook(cur) ? '读过了' : '看过了'}，移出清单</button>`}
+          ${curDone ? `<span class="pick-done-note">已从「${wantWord[curKind] || '想看'}」清单移出</span>` : `<button type="button" class="btn btn-ghost btn-sm" data-action="pick-done" data-id="${esc(cur.id)}">${doneWord[curKind] || '看过了'}，移出清单</button>`}
         </div>
       </div>
     </article>` : `<div class="pick-empty">
@@ -187,7 +206,7 @@ export function render(ctx) {
       <div class="pick-alts-grid">${alts.map((c) => `<button type="button" class="pick-alt" data-action="pick-alt" data-id="${esc(c.id)}">
         <span class="pick-alt-cover cover-box">${coverHTML(c)}</span>
         <span class="pick-alt-title">${esc(c.title)}</span>
-        <span class="pick-alt-meta">${esc([isBook(c) ? '书' : '电影', c.year, c.creator].filter(Boolean).join(' · '))}</span>
+        <span class="pick-alt-meta">${esc([kindText(c), c.year, c.creator].filter(Boolean).join(' · '))}</span>
       </button>`).join('')}</div>
     </div>` : '';
 
@@ -202,7 +221,7 @@ export function render(ctx) {
       <div>
         <p class="kicker">Pick · 随机推荐</p>
         <h1 class="page-title">今天<em>看什么</em>？</h1>
-        <p class="lede">不知道从哪部开始，就把选择交给骰子。你的待看清单里有 <b>${filmWant}</b> 部电影、<b>${bookWant}</b> 本书——都是你自己曾经想看的。</p>
+        <p class="lede">不知道从哪部开始，就把选择交给骰子。你的清单里有 <b>${filmWant}</b> 部电影、<b>${bookWant}</b> 本书${gameWant ? `、<b>${gameWant}</b> 款游戏` : ''}——都是你自己曾经想看的。</p>
       </div>
       <a class="btn btn-line btn-sm" href="#/library?tab=film">去看全部想看 →</a>
     </div>
@@ -210,17 +229,18 @@ export function render(ctx) {
     <div class="pick-panel">
       <div class="pick-controls">
         <div class="seg" id="pick-type" role="tablist" aria-label="从哪类里抽">
-          <button type="button" data-pick-type="all" class="${state.type === 'all' ? 'active' : ''}">全部 <span class="cnt">${filmWant + bookWant}</span></button>
-          <button type="button" data-pick-type="film" class="${state.type === 'film' ? 'active' : ''}">只看电影 <span class="cnt">${filmWant}</span></button>
-          <button type="button" data-pick-type="book" class="${state.type === 'book' ? 'active' : ''}">只看书 <span class="cnt">${bookWant}</span></button>
+          <button type="button" data-pick-type="all" class="${state.type === 'all' ? 'active' : ''}">全部 <span class="cnt">${filmWant + bookWant + gameWant}</span></button>
+          <button type="button" data-pick-type="film" class="${state.type === 'film' ? 'active' : ''}">电影 <span class="cnt">${filmWant}</span></button>
+          <button type="button" data-pick-type="book" class="${state.type === 'book' ? 'active' : ''}">书 <span class="cnt">${bookWant}</span></button>
+          <button type="button" data-pick-type="game" class="${state.type === 'game' ? 'active' : ''}">游戏 <span class="cnt">${gameWant}</span></button>
         </div>
-        ${state.type !== 'book' ? `<div class="pick-genres" id="pick-genres" role="group" aria-label="按类型抽电影">
+        ${state.type !== 'book' ? `<div class="pick-genres" id="pick-genres" role="group" aria-label="按类型抽${state.type === 'game' ? '游戏' : '电影'}">
           <button type="button" class="chip${state.genre === 'all' ? ' active' : ''}" data-pick-genre="all">类型不限</button>
           ${topGenres.map(([g, n]) => `<button type="button" class="chip${state.genre === g ? ' active' : ''}" data-pick-genre="${esc(g)}">${esc(g)} <span class="cnt">${n}</span></button>`).join('')}
         </div>` : '<p class="pick-hint">书的「想读」清单没有类型标签，直接抽就好。</p>'}
         <label class="checkline pick-weighted">
           <input type="checkbox" id="pick-weighted" ${state.weighted ? 'checked' : ''}>
-          <span><b>按我的口味加权</b>：和你给过 4 星以上的作品在类型 / 导演·作者 / 国家上越接近，越容易被抽到；只是改变概率，不会排除任何一部。</span>
+          <span><b>按我的口味加权</b>：和你给过 4 星以上的作品在类型 / 导演·作者·开发商 / 国家上越接近，越容易被抽到；只是改变概率，不会排除任何一部。</span>
         </label>
       </div>
 
@@ -228,7 +248,7 @@ export function render(ctx) {
 
       <div class="pick-actions">
         <button type="button" class="btn btn-primary btn-lg btn-block" data-action="pick-draw" ${poolCountForType ? '' : 'disabled'}>
-          ${icon('shuffle', 18)} ${cur ? '换一部' : '抽一部'}${state.type === 'film' ? '电影' : state.type === 'book' ? '书' : ''}${state.genre !== 'all' && state.type !== 'book' ? ` · ${esc(state.genre)}` : ''}
+          ${icon('shuffle', 18)} ${cur ? '换一部' : '抽一部'}${state.type === 'film' ? '电影' : state.type === 'book' ? '书' : state.type === 'game' ? '游戏' : ''}${state.genre !== 'all' && state.type !== 'book' ? ` · ${esc(state.genre)}` : ''}
         </button>
         <p class="pick-count">当前可抽 <b>${state.type !== 'book' && state.genre !== 'all' ? genrePoolCount : poolCountForType}</b> 部${state.weighted ? ' · 已开启口味加权' : ' · 纯随机'}${state.drawn ? ` · 今天已抽 ${state.drawn} 次` : ''}</p>
       </div>
@@ -237,7 +257,7 @@ export function render(ctx) {
       ${recentHTML}
     </div>
 
-    <div class="storage-note">${icon('info', 14)}<span>随机推荐完全在本机进行：只从你标记为「想看 / 想读」的作品里抽，不会联网，也不会改动任何数据（除了你主动点「看过了 / 读过了」）。</span></div>
+    <div class="storage-note">${icon('info', 14)}<span>随机推荐完全在本机进行：只从你标记为「想看 / 想读 / 想玩」的作品里抽，不会联网，也不会改动任何数据（除了你主动点「看过了 / 读过了 / 玩过了」）。</span></div>
   </div>`;
 }
 
@@ -249,6 +269,8 @@ export function mount(root, ctx) {
     const typeBtn = e.target.closest('[data-pick-type]');
     if (typeBtn) {
       state.type = typeBtn.dataset.pickType || 'all';
+      // 电影与游戏的类型标签不是同一套：切换时清掉类型筛选
+      if (state.type === 'game' || state.type === 'book') state.genre = 'all';
       const cur = state.currentId ? getContent(state.currentId) : null;
       const mismatch = cur && state.type !== 'all' && cur.content_type !== state.type;
       const genreMismatch = cur && state.type !== 'book' && state.genre !== 'all' && !(cur.genres || []).includes(state.genre);
@@ -291,13 +313,13 @@ export function mount(root, ctx) {
       const c = getContent(el.dataset.id);
       const rec = c ? getRecordForContent(c.id) : null;
       if (!c || !rec) return;
-      const book = isBook(c);
+      const k = c.content_type;
       updateRecord(rec.id, {
-        status: book ? 'read' : 'watched',
+        status: doneStatus[k] || 'watched',
         marked_at: rec.marked_at || todayISO(),
         finished_at: rec.finished_at || todayISO(),
       });
-      toast(`已标记为${book ? '读过' : '看过'}，移出了${book ? '想读' : '想看'}清单`, { icon: 'check' });
+      toast(`已标记为${doneWord[k] || '看过了'}，移出了${wantWord[k] || '想看'}清单`, { icon: 'check' });
     }
   });
 

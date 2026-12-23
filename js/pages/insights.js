@@ -22,6 +22,9 @@ function compute() {
   const want = films.filter((c) => (recOf.get(c.id) || {}).status === 'want_to_watch');
   const read = books.filter((c) => (recOf.get(c.id) || {}).status === 'read');
   const wantRead = books.filter((c) => (recOf.get(c.id) || {}).status === 'want_to_read');
+  const games = db.contents.filter((c) => c.content_type === 'game');
+  const playedGames = games.filter((c) => ['played', 'playing'].includes((recOf.get(c.id) || {}).status));
+  const wantPlay = games.filter((c) => (recOf.get(c.id) || {}).status === 'want_to_play');
   const recOfC = (c) => recOf.get(c.id) || {};
   const ratingOf = (c) => recOfC(c).personal_rating || 0;
   const dateOf = (c) => recOfC(c).marked_at || '';
@@ -43,10 +46,10 @@ function compute() {
 
   // 年度
   const yMin = 2013;
-  const yMax = Math.max(new Date().getFullYear(), ...watched.map((c) => yearOf(dateOf(c)) || 0), ...read.map((c) => yearOf(dateOf(c)) || 0));
+  const yMax = Math.max(new Date().getFullYear(), ...watched.map((c) => yearOf(dateOf(c)) || 0), ...read.map((c) => yearOf(dateOf(c)) || 0), ...playedGames.map((c) => yearOf(dateOf(c)) || 0));
   const years = [];
   for (let y = yMin; y <= yMax; y += 1) {
-    years.push({ year: y, films: 0, books: 0, avgSum: 0, avgN: 0, reviews: 0 });
+    years.push({ year: y, films: 0, books: 0, games: 0, avgSum: 0, avgN: 0, reviews: 0 });
   }
   const yearMap = new Map(years.map((x) => [x.year, x]));
   watched.forEach((c) => {
@@ -56,10 +59,14 @@ function compute() {
     if ((recOfC(c).review || '').length) t.reviews += 1;
   });
   read.forEach((c) => { const y = yearOf(dateOf(c)); const t = yearMap.get(y); if (t) t.books += 1; });
-  const yearsWithData = years.filter((x) => x.films + x.books > 0);
-  const peakYear = [...yearsWithData].sort((a, b) => (b.films + b.books) - (a.films + a.books))[0];
+  playedGames.forEach((c) => { const y = yearOf(dateOf(c)); const t = yearMap.get(y); if (t) t.games += 1; });
+  const yearsWithData = years.filter((x) => x.films + x.books + x.games > 0);
+  const yearTotal = (x) => x.films + x.books + x.games;
+  const peakYear = [...yearsWithData].sort((a, b) => yearTotal(b) - yearTotal(a))[0];
   const peakFilmYear = [...yearsWithData].sort((a, b) => b.films - a.films)[0];
   const peakBookYear = [...yearsWithData].sort((a, b) => b.books - a.books)[0];
+  const gameYears = yearsWithData.filter((x) => x.games > 0);
+  const peakGameYear = [...gameYears].sort((a, b) => b.games - a.games)[0] || null;
   const busiestMonth = (() => {
     const m = new Array(12).fill(0);
     [...watched, ...read].forEach((c) => { const mm = Number(String(dateOf(c)).slice(5, 7)); if (mm >= 1 && mm <= 12) m[mm - 1] += 1; });
@@ -151,9 +158,24 @@ function compute() {
   });
   pairs.sort((a, b) => (ratingOf(a.film) + ratingOf(a.book)) - (ratingOf(b.film) + ratingOf(b.book)));
 
+  // 游戏：总时长、时长榜、类型、评测数
+  const gameMinutes = games.reduce((s, c) => s + (recOfC(c).playtime_minutes || 0), 0);
+  const gamePlayedMinutes = playedGames.reduce((s, c) => s + (recOfC(c).playtime_minutes || 0), 0);
+  const gameReviewed = games.filter((c) => (recOfC(c).review || '').trim()).length;
+  const topGames = games
+    .filter((c) => recOfC(c).playtime_minutes)
+    .sort((a, b) => (recOfC(b).playtime_minutes || 0) - (recOfC(a).playtime_minutes || 0))
+    .slice(0, 8)
+    .map((c) => ({ c, hours: Math.round(((recOfC(c).playtime_minutes || 0) / 60) * 10) / 10 }));
+  const gameGenres = countMulti(playedGames, (c) => c.genres || []).filter(([g]) => !['免费开玩', '抢先体验'].includes(g)).slice(0, 8);
+  const gameRecent = playedGames
+    .filter((c) => recOfC(c).status === 'playing')
+    .sort((a, b) => (recOfC(b).playtime_minutes || 0) - (recOfC(a).playtime_minutes || 0));
+
   return {
     watched, want, read, wantRead, films, books,
-    years, yearsWithData, peakYear, peakFilmYear, peakBookYear, busiestMonth,
+    games, playedGames, wantPlay, gameMinutes, gamePlayedMinutes, gameReviewed, topGames, gameGenres, gameRecent,
+    years, yearsWithData, peakYear, peakFilmYear, peakBookYear, peakGameYear, gameYears, busiestMonth,
     distFilms, distBooks, avgFilm, avgBook, lowFilms, fiveFilms, fiveBooks,
     genres, genreAvg, countries, decades, decadeAvg, directors, authors,
     early, recent, risenGenre, risenCountry, pairs,
@@ -259,13 +281,17 @@ export function render() {
   /* 01 年度柱图 */
   const maxYear = Math.max(1, ...d.years.map((y) => y.films));
   const maxBook = Math.max(1, ...d.years.map((y) => y.books));
+  const maxGame = Math.max(1, ...d.years.map((y) => y.games));
+  const hasGames = d.games.length > 0;
   const yearCols = d.years.map((y) => {
     const hf = y.films ? Math.max(3, Math.round((y.films / maxYear) * 74)) : 0;
     const hb = y.books ? Math.max(3, Math.round((y.books / maxBook) * 74)) : 0;
-    return `<div class="ins-col" title="${y.year} 年：电影 ${y.films} 部，书 ${y.books} 本">
+    const hg = y.games ? Math.max(3, Math.round((y.games / maxGame) * 74)) : 0;
+    return `<div class="ins-col" title="${y.year} 年：电影 ${y.films} 部，书 ${y.books} 本${y.games ? `，游戏 ${y.games} 款` : ''}">
       <div class="ins-col-bars">
         <i class="ins-col-bar films" style="height:${hf}px"></i>
         <i class="ins-col-bar books" style="height:${hb}px"></i>
+        ${y.games ? `<i class="ins-col-bar games" style="height:${hg}px"></i>` : ''}
       </div>
       <span class="ins-col-val">${y.films || '·'}</span>
       <span class="ins-col-year">${String(y.year).slice(2)}</span>
@@ -340,13 +366,15 @@ export function render() {
   const yearsSpan = d.yearsWithData.length ? `${d.yearsWithData[0].year}–${d.yearsWithData[d.yearsWithData.length - 1].year}` : '';
   const wantYears = (d.want.length / 3 / 52).toFixed(1);
   const wantReadMonths = Math.ceil(d.wantRead.length / 1);
+  const gameHours = Math.round(d.gameMinutes / 60);
+  const gameAvgHours = d.playedGames.length ? Math.round((d.gamePlayedMinutes / 60 / d.playedGames.length) * 10) / 10 : 0;
 
   return `<div class="page insights-page" style="--ins-accent:var(--red)">
     <div class="page-head">
       <div>
         <p class="kicker">Portrait · 数据画像</p>
         <h1 class="page-title">你的文化<em>自画像</em></h1>
-        <p class="lede">由 ${d.films.length} 部电影、${d.books.length} 本书、${d.reviewCount} 条短评实时算出。不是打分，只是把你已经做过的事，换一种方式排列给你看。</p>
+        <p class="lede">由 ${d.films.length} 部电影、${d.books.length} 本书${d.games.length ? `、${d.games.length} 款游戏` : ''}、${d.reviewCount} 条短评实时算出。不是打分，只是把你已经做过的事，换一种方式排列给你看。</p>
       </div>
       <div class="mode-switch"><a href="#/insights" class="active" aria-current="page">数据画像</a><a href="#/yearbook">年度年鉴</a></div>
     </div>
@@ -354,15 +382,17 @@ export function render() {
     <div class="ins-hero">
       <div class="ins-hero-cell" style="--tint:var(--red)"><b>${totalFilms}</b><span>部电影 · 看过</span><small>另有 ${d.want.length} 部想看</small></div>
       <div class="ins-hero-cell" style="--tint:var(--blue)"><b>${totalBooks}</b><span>本书 · 读过</span><small>另有 ${d.wantRead.length} 本想读</small></div>
+      ${hasGames ? `<div class="ins-hero-cell" style="--tint:var(--sage)"><b>${d.playedGames.length}</b><span>款游戏 · 玩过</span><small>另有 ${d.wantPlay.length} 款想玩</small></div>
+      <div class="ins-hero-cell" style="--tint:var(--sage)"><b>${gameHours}</b><span>小时 · 游戏总时长</span><small>已玩作品平均 ${gameAvgHours} 小时 / 款</small></div>` : ''}
       <div class="ins-hero-cell" style="--tint:var(--mustard)"><b>${d.ratedCount}</b><span>条我的评分</span><small>电影均分 ${f1(d.avgFilm.avg)} · 书 ${f1(d.avgBook.avg)}</small></div>
-      <div class="ins-hero-cell" style="--tint:var(--sage)"><b>${d.reviewCount}</b><span>条短评与书评</span><small>${yearsSpan} · 共 ${d.yearsWithData.length} 年</small></div>
+      <div class="ins-hero-cell" style="--tint:var(--sage)"><b>${d.reviewCount}</b><span>条短评、书评与评测</span><small>${yearsSpan} · 共 ${d.yearsWithData.length} 年</small></div>
     </div>
 
     <section class="ins-card">
-      <div class="ins-head"><span class="ins-no">01</span><h2>${d.yearsWithData.length} 年的银幕与书页</h2><span class="en">${d.yearsWithData.length} Years in the Dark</span></div>
-      <p class="ins-lead">最丰盛的一年是 <b>${d.peakYear.year}</b>（${d.peakYear.films + d.peakYear.books} 部作品）；看电影最多的是 ${d.peakFilmYear.year} 年（${d.peakFilmYear.films} 部），读书最多的是 ${d.peakBookYear.year} 年（${d.peakBookYear.books} 本）。${d.busiestMonth.count ? `而你最常在 <b>${d.busiestMonth.month} 月</b> 打开一部片子——${d.busiestMonth.count} 次。` : ''}</p>
+      <div class="ins-head"><span class="ins-no">01</span><h2>${d.yearsWithData.length} 年的银幕、书页与手柄</h2><span class="en">${d.yearsWithData.length} Years in the Dark</span></div>
+      <p class="ins-lead">最丰盛的一年是 <b>${d.peakYear.year}</b>（${d.peakYear.films + d.peakYear.books + d.peakYear.games} 件作品）；看电影最多的是 ${d.peakFilmYear.year} 年（${d.peakFilmYear.films} 部），读书最多的是 ${d.peakBookYear.year} 年（${d.peakBookYear.books} 本）${d.peakGameYear ? `，游戏评测最集中的是 ${d.peakGameYear.year} 年（${d.peakGameYear.games} 款）` : ''}。${d.busiestMonth.count ? `而你最常在 <b>${d.busiestMonth.month} 月</b> 打开一部片子——${d.busiestMonth.count} 次。` : ''}</p>
       <div class="ins-years">${yearCols}</div>
-      <div class="ins-legend"><span><i style="background:var(--red)"></i>看过电影</span><span><i style="background:var(--mustard)"></i>读过书</span><span class="muted">横轴为年份后两位（13 → ${String(d.years[d.years.length - 1].year).slice(2)}）</span></div>
+      <div class="ins-legend"><span><i style="background:var(--red)"></i>看过电影</span><span><i style="background:var(--mustard)"></i>读过书</span>${hasGames ? '<span><i style="background:var(--sage)"></i>玩过的游戏（按评测 / 游玩日期）</span>' : ''}<span class="muted">横轴为年份后两位（13 → ${String(d.years[d.years.length - 1].year).slice(2)}）</span></div>
       ${avgSpark}
     </section>
 
@@ -429,7 +459,7 @@ export function render() {
 
       <section class="ins-card">
         <div class="ins-head"><span class="ins-no">07</span><h2>你写下的词</h2><span class="en">Words You Wrote</span></div>
-        <p class="ins-lead">从 ${reviews.length} 条短评与书评里，自动找出出现最多的词（去掉“电影”“导演”这类通用词）。它们拼起来，就是你的影评口吻。</p>
+        <p class="ins-lead">从 ${reviews.length} 条短评、书评与游戏评测里，自动找出出现最多的词（去掉“电影”“导演”这类通用词）。它们拼起来，就是你的影评口吻。</p>
         ${words.length ? `<div class="wordcloud">${words.slice(0, 26).map(([w, n], i) => {
           const lv = n >= maxWord * 0.55 ? 4 : n >= maxWord * 0.3 ? 3 : n >= maxWord * 0.16 ? 2 : 1;
           return `<span class="wc wc-c${i % 5} wc-s${lv}" title="${esc(w)} · 出现 ${n} 次">${esc(w)}</span>`;
@@ -448,18 +478,36 @@ export function render() {
         <p class="ins-note">百分比为该时期内的占比（一部片可计入多个类型）。</p>
       </section>
 
+      ${hasGames ? `<section class="ins-card ins-wide">
+        <div class="ins-head"><span class="ins-no">09</span><h2>玩过的世界</h2><span class="en">Press Start</span></div>
+        <p class="ins-lead">你在 Steam 上留下评测的游戏有 <b>${d.gameReviewed}</b> 款，累计游玩 <b>${gameHours}</b> 小时${d.topGames[0] ? `；花时间最多的是《${esc(d.topGames[0].c.title)}》（${d.topGames[0].hours} 小时）` : ''}。${d.gameGenres[0] ? `玩得最多的类型是 <b>${esc(d.gameGenres[0][0])}</b>（${d.gameGenres[0][1]} 款）——和你爱看的电影一样，你偏爱的始终是那些把故事放在第一位的小体量作品。` : ''}</p>
+        <div class="ins-two-col">
+          <div>
+            <div class="ins-subhead">游玩时长 TOP 8 <small>小时</small></div>
+            ${barRows(d.topGames.map((g) => [g.c.title, g.hours]), { color: 'sage', unit: ' h' })}
+          </div>
+          <div>
+            <div class="ins-subhead">最常玩的游戏类型 <small>款数</small></div>
+            ${barRows(d.gameGenres.slice(0, 6), { color: 'mustard', unit: '' })}
+            ${d.gameRecent.length ? `<div class="ins-subhead" style="margin-top:12px">最近在玩</div><div class="ins-recent-games">${d.gameRecent.slice(0, 4).map((c) => { const rr = getRecordForContent(c.id) || {}; const h = rr.playtime_minutes ? Math.round((rr.playtime_minutes / 60) * 10) / 10 : 0; return `<button type="button" class="tag sage" data-action="ins-open" data-id="${esc(c.id)}" style="border:none;cursor:pointer">${esc(c.title)}${h ? ` · ${h}h` : ''}</button>`; }).join('')}</div>` : ''}
+          </div>
+        </div>
+        <p class="ins-note">按你公开的 Steam 评测与游玩时长统计（2026-12 抓取）：评测 ${d.gameReviewed} 条，游玩时长取评测页显示的「总时数」；游戏按评测 / 最近游玩日期计入年度柱图。你还有 ${d.wantPlay.length} 款游戏在「想玩」清单里。</p>
+      </section>` : ''}
+
       <section class="ins-card">
-        <div class="ins-head"><span class="ins-no">09</span><h2>同一个故事，两种讲法</h2><span class="en">Read &amp; Watched</span></div>
+        <div class="ins-head"><span class="ins-no">${hasGames ? '10' : '09'}</span><h2>同一个故事，两种讲法</h2><span class="en">Read &amp; Watched</span></div>
         <p class="ins-lead">有 <b>${d.pairs.length}</b> 部作品你既读了书，又看了电影。它们是两份互为注释的文本——点一下可以看你的评分与短评。</p>
         ${d.pairs.length ? `<div class="ins-pairs">${pairChips}</div>` : '<p class="ins-note">还没有书影同名的作品。</p>'}
         <p class="ins-note">按书名 / 原名与片名 / 原名精确匹配得出；这里列出前 10 组，完整对读见「探索 → 从书页到银幕」专题。</p>
       </section>
 
       <section class="ins-card ins-wish">
-        <div class="ins-head"><span class="ins-no">10</span><h2>待看清单的重量</h2><span class="en">The Weight of Want</span></div>
+        <div class="ins-head"><span class="ins-no">${hasGames ? '11' : '10'}</span><h2>待看与想玩清单的重量</h2><span class="en">The Weight of Want</span></div>
         <div class="ins-wish-nums">
           <div><b>${d.want.length}</b><span>部电影 · 想看</span></div>
           <div><b>${d.wantRead.length}</b><span>本书 · 想读</span></div>
+          ${hasGames ? `<div><b>${d.wantPlay.length}</b><span>款游戏 · 想玩</span></div>` : ''}
         </div>
         <p class="ins-lead">如果每周看 3 部电影、每月读 1 本书，清空这张清单大约需要 <b>${wantYears} 年</b> 和 <b>${Math.max(1, Math.round(wantReadMonths / 12))} 年</b>。</p>
         <p class="ins-note">待看清单不是任务。它只是你和未来的自己约好的一些下午——不知道从哪部开始的话，交给随机：</p>
@@ -467,7 +515,7 @@ export function render() {
       </section>
     </div>
 
-    <div class="storage-note">${icon('info', 14)}<span>以上图表全部由本机数据实时计算（纯本地统计，无大模型、无联网），只统计「看过」的电影与「读过」的书；想看 / 想读只计入待看清单。</span></div>
+    <div class="storage-note">${icon('info', 14)}<span>以上图表全部由本机数据实时计算（纯本地统计，无大模型、无联网），统计「看过」的电影、「读过」的书与「玩过 / 在玩」的游戏；想看 / 想读 / 想玩只计入待看清单。</span></div>
   </div>`;
 }
 

@@ -1,6 +1,7 @@
 // Little Universe · 预设数据：初始样例、记录类型、探索主题、检索词表
 
 export const JOURNAL_TYPES = [
+  { key: 'review', label: '短评', seal: '评', color: 'red', hint: '刚看完 / 读完 / 玩过的东西，两三句感受' },
   { key: 'thought', label: '想法', seal: '想', color: 'red', hint: '脑子里冒出来的一句话' },
   { key: 'observation', label: '观察', seal: '察', color: 'mustard', hint: '今天注意到的一个细节' },
   { key: 'quote', label: '句子', seal: '句', color: 'sage', hint: '书里、台词里、别人说过的一句话' },
@@ -9,6 +10,15 @@ export const JOURNAL_TYPES = [
 ];
 
 export const JOURNAL_TYPE_MAP = Object.fromEntries(JOURNAL_TYPES.map((t) => [t.key, t]));
+
+/** 短评随手记的「这是什么」分类 */
+export const REVIEW_KINDS = [
+  { key: 'film', label: '电影', seal: '影', color: 'red' },
+  { key: 'book', label: '书', seal: '书', color: 'blue' },
+  { key: 'game', label: '游戏', seal: '游', color: 'sage' },
+  { key: 'other', label: '其他', seal: '他', color: 'mustard' },
+];
+export const REVIEW_KIND_MAP = Object.fromEntries(REVIEW_KINDS.map((k) => [k.key, k]));
 
 export const STATUS_META = {
   film: [
@@ -23,19 +33,44 @@ export const STATUS_META = {
     { key: 'reading', label: '在读' },
     { key: 'paused', label: '搁置' },
   ],
+  game: [
+    { key: 'played', label: '玩过' },
+    { key: 'want_to_play', label: '想玩' },
+    { key: 'playing', label: '在玩' },
+    { key: 'paused', label: '搁置' },
+  ],
 };
 
+/** 内容类型 → 状态表（未知类型按电影处理） */
+export function statusMetaFor(kind) {
+  return STATUS_META[kind] || STATUS_META.film;
+}
+
 export function statusLabel(kind, status) {
-  const list = STATUS_META[kind === 'book' ? 'book' : 'film'];
+  const list = statusMetaFor(kind);
   const hit = list.find((s) => s.key === status);
   if (hit) return hit.label;
   // 兼容异常值
-  const global = { watched: '看过', want_to_watch: '想看', watching: '在看', read: '读过', want_to_read: '想读', reading: '在读', paused: '搁置' };
+  const global = {
+    watched: '看过', want_to_watch: '想看', watching: '在看',
+    read: '读过', want_to_read: '想读', reading: '在读',
+    played: '玩过', want_to_play: '想玩', playing: '在玩',
+    paused: '搁置',
+  };
   return global[status] || status || '未标记';
 }
 
 export function defaultStatus(kind) {
-  return kind === 'book' ? 'want_to_read' : 'want_to_watch';
+  if (kind === 'book') return 'want_to_read';
+  if (kind === 'game') return 'want_to_play';
+  return 'want_to_watch';
+}
+
+/** 看完 / 读完 / 玩过 之后的状态码 */
+export function doneStatus(kind) {
+  if (kind === 'book') return 'read';
+  if (kind === 'game') return 'played';
+  return 'watched';
 }
 
 export const COVER_PALETTE = [
@@ -230,9 +265,10 @@ export const CONCEPT_LEXICON = {
   梦境: ['梦', '梦境', '幻觉', '迷幻', '安魂曲'],
   成长: ['成长', '青春', '少年', '长大', '改变'],
   自由: ['自由', '反抗', '逃离', '压迫', '控制'],
-  悬疑: ['悬疑', '惊悚', '犯罪', '谋杀', '谜', '迷宮'],
+  悬疑: ['悬疑', '惊悚', '犯罪', '谋杀', '谜', '迷宮', '推理', '侦探', '探案'],
   时间: ['时间', '过去', '未来', '记忆', '碎片'],
   音乐: ['音乐', '鼓', '爵士', '舞台', '节奏'],
+  游戏: ['游戏', '冒险', '独立', '角色扮演', '模拟', '解谜', '互动', '叙事', 'Steam', '通关', '玩过'],
 };
 
 export const STOPWORDS = new Set([

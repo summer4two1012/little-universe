@@ -2,7 +2,7 @@
 // 第一版：浏览器 localStorage 持久化（纯前端、无服务器）。数据结构与导出格式已为后续云端同步预留。
 
 import {
-  JOURNAL_TYPE_MAP, SAMPLE_FILMS, SAMPLE_COLLECTIONS, defaultStatus,
+  JOURNAL_TYPE_MAP, SAMPLE_FILMS, SAMPLE_COLLECTIONS, defaultStatus, doneStatus,
 } from './data/presets.js';
 import { uid, nowISO, todayISO, normalizeDate } from './ui.js';
 
@@ -153,6 +153,9 @@ export function initStore() {
   } else {
     db = loaded;
   }
+  // 启动时把「还没关联到收藏」的短评随手记同步一次（例如数据恢复 / 重新导入后）
+  const synced = syncReviewEntriesIn(db);
+  if (synced > 0) persist();
   return db;
 }
 
@@ -233,11 +236,20 @@ export function getRecordForContent(contentId) {
   return db.records.find((r) => r.content_id === contentId) || null;
 }
 
-export function findDuplicate(kind, { title, year, creator, douban_id } = {}) {
-  const type = kind === 'book' ? 'book' : 'film';
+const CONTENT_KINDS = ['film', 'book', 'game'];
+function normKind(kind) {
+  return CONTENT_KINDS.includes(kind) ? kind : 'film';
+}
+
+export function findDuplicate(kind, { title, year, creator, douban_id, steam_appid } = {}) {
+  const type = normKind(kind);
   if (douban_id) {
     const byId = db.contents.find((c) => c.content_type === type && c.external_ids && String(c.external_ids.douban_id) === String(douban_id));
     if (byId) return byId;
+  }
+  if (steam_appid) {
+    const bySteam = db.contents.find((c) => c.content_type === type && c.external_ids && String(c.external_ids.steam_appid) === String(steam_appid));
+    if (bySteam) return bySteam;
   }
   const nt = normTitle(title);
   if (!nt) return null;
@@ -246,7 +258,7 @@ export function findDuplicate(kind, { title, year, creator, douban_id } = {}) {
     if (normTitle(c.title) !== nt) return false;
     if (year && c.year && Number(year) !== Number(c.year)) return false;
     if (!year && creator && c.creator && String(creator).trim().toLowerCase() !== String(c.creator).trim().toLowerCase()) {
-      // 年份都缺失时，再用作者/导演 区分同名作品
+      // 年份都缺失时，再用作者/导演/开发商 区分同名作品
       return false;
     }
     return true;
@@ -254,9 +266,10 @@ export function findDuplicate(kind, { title, year, creator, douban_id } = {}) {
 }
 
 function cleanContent(kind, data, base = {}) {
+  const type = normKind(kind);
   return {
-    id: base.id || data.id || uid(kind === 'book' ? 'book' : 'film'),
-    content_type: kind,
+    id: base.id || data.id || uid(type === 'book' ? 'book' : type === 'game' ? 'game' : 'film'),
+    content_type: type,
     title: String(data.title || '').trim(),
     original_title: String(data.original_title || '').trim(),
     year: data.year ? (Number(data.year) || null) : null,
@@ -265,6 +278,7 @@ function cleanContent(kind, data, base = {}) {
     publisher: String(data.publisher || '').trim(),
     genres: toList(data.genres),
     cover_url: String(data.cover_url || '').trim(),
+    cover_fit: data.cover_fit === 'wide' ? 'wide' : '',
     external_ids: { ...(base.external_ids || {}), ...(data.external_ids || {}) },
     description: String(data.description || '').trim(),
     created_at: base.created_at || nowISO(),
@@ -276,18 +290,21 @@ function cleanRecord(data, base = {}) {
   const rating = data.personal_rating;
   const personal = rating === '' || rating == null ? null : Math.round(Number(rating) * 10) / 10;
   const platform = data.platform_rating === '' || data.platform_rating == null ? null : Math.round(Number(data.platform_rating) * 10) / 10;
+  const pt = data.playtime_minutes === '' || data.playtime_minutes == null ? null : Number(data.playtime_minutes);
   return {
     id: base.id || uid('rec'),
     content_id: base.content_id || data.content_id,
     status: data.status || base.status || 'want_to_watch',
     personal_rating: personal != null && Number.isFinite(personal) ? Math.min(5, Math.max(0.5, personal)) : null,
     platform_rating: platform != null && Number.isFinite(platform) ? Math.min(10, Math.max(0, platform)) : null,
+    playtime_minutes: pt != null && Number.isFinite(pt) && pt >= 0 ? Math.round(pt) : null,
     marked_at: normalizeDate(data.marked_at) || base.marked_at || '',
     finished_at: normalizeDate(data.finished_at) || base.finished_at || '',
     review: data.review !== undefined ? String(data.review) : (base.review || ''),
     private_note: data.private_note !== undefined ? String(data.private_note) : (base.private_note || ''),
     source: data.source || base.source || 'manual',
     import_raw: data.import_raw !== undefined ? data.import_raw : (base.import_raw || null),
+    extra: data.extra !== undefined ? (data.extra || null) : (base.extra || null),
     created_at: base.created_at || nowISO(),
     updated_at: nowISO(),
   };
@@ -295,7 +312,7 @@ function cleanRecord(data, base = {}) {
 
 /** 新增作品 + 一条个人记录 */
 export function addContent(kind, contentData, recordData = {}) {
-  const type = kind === 'book' ? 'book' : 'film';
+  const type = normKind(kind);
   const content = cleanContent(type, contentData);
   if (!content.title) throw new Error('标题不能为空');
   const record = cleanRecord({
@@ -306,6 +323,7 @@ export function addContent(kind, contentData, recordData = {}) {
   commit((d) => {
     d.contents.push(content);
     d.records.push(record);
+    syncReviewEntriesIn(d);
   });
   return { content, record };
 }
@@ -402,6 +420,13 @@ export function cleanJournal(data, base = {}) {
   const tags = Array.from(new Set(toList(data.tags).map((t) => t.replace(/^#/, '').trim()).filter(Boolean)));
   let links = data.links;
   if (!Array.isArray(links)) links = base.links || [];
+  const ratingRaw = data.rating !== undefined ? data.rating : base.rating;
+  const ratingNum = ratingRaw === '' || ratingRaw == null ? null : Number(ratingRaw);
+  const rating = ratingNum != null && Number.isFinite(ratingNum) && ratingNum > 0 ? Math.min(5, Math.max(0.5, Math.round(ratingNum * 10) / 10)) : null;
+  const t = data.target !== undefined ? data.target : base.target;
+  const target = t && typeof t === 'object' && String(t.title || '').trim()
+    ? { content_type: ['film', 'book', 'game', 'other'].includes(t.content_type) ? t.content_type : 'other', title: String(t.title).trim() }
+    : null;
   return {
     id: base.id || uid('note'),
     entry_type: JOURNAL_TYPE_MAP[data.entry_type] ? data.entry_type : (base.entry_type || 'thought'),
@@ -411,6 +436,8 @@ export function cleanJournal(data, base = {}) {
     entry_date: normalizeDate(data.entry_date) || base.entry_date || todayISO(),
     tags,
     links,
+    rating,
+    target,
     created_at: base.created_at || nowISO(),
     updated_at: nowISO(),
   };
@@ -418,7 +445,7 @@ export function cleanJournal(data, base = {}) {
 
 export function addJournal(data) {
   const entry = cleanJournal(data);
-  if (!entry.body && !entry.title && !entry.url) throw new Error('写点什么再收进来吧');
+  if (!entry.body && !entry.title && !entry.url && !entry.rating) throw new Error('写点什么再收进来吧');
   commit((d) => {
     d.journal.unshift(entry);
     entry.tags.forEach((name) => ensureTagIn(d, name));
@@ -451,6 +478,65 @@ export function deleteJournal(id) {
   });
   lastDeleted = { kind: 'journal', entry, items };
   return true;
+}
+
+/**
+ * 短评随手记 ↔ 收藏 的同步：
+ * 找到「还没关联到收藏」的短评（target 为 film/book/game），按标题在收藏里匹配并补上关联；
+ * 并把短评 / 评分 / 日期补进收藏记录里空缺的字段（不覆盖用户后来在收藏里改过的内容）。
+ * 返回发生变化的条目数。
+ */
+function syncReviewEntriesIn(d) {
+  let changed = 0;
+  const now = nowISO();
+  d.journal.forEach((j) => {
+    if (!j || j.entry_type !== 'review') return;
+    const target = j.target || {};
+    const type = target.content_type;
+    if (!['film', 'book', 'game'].includes(type)) return;
+    const links = Array.isArray(j.links) ? j.links : [];
+    let content = null;
+    const link = links.find((l) => l.type === 'content');
+    if (link) content = d.contents.find((c) => c.id === link.id && c.content_type === type) || null;
+    if (!content) {
+      const nt = normTitle(target.title || j.title || '');
+      if (!nt) return;
+      content = d.contents.find((c) => c.content_type === type && normTitle(c.title) === nt) || null;
+      if (!content) return;
+      j.links = [...links.filter((l) => l.type !== 'content'), { type: 'content', id: content.id }];
+      j.updated_at = now;
+      changed += 1;
+    }
+    let rec = d.records.find((r) => r.content_id === content.id);
+    if (!rec) {
+      rec = cleanRecord({
+        content_id: content.id,
+        status: doneStatus(type),
+        personal_rating: j.rating ?? null,
+        marked_at: j.entry_date || '',
+        finished_at: j.entry_date || '',
+        review: j.body || '',
+        source: 'manual',
+      }, { content_id: content.id });
+      d.records.push(rec);
+      changed += 1;
+      return;
+    }
+    let recChanged = false;
+    if (j.body && !(rec.review || '').trim()) { rec.review = j.body; recChanged = true; }
+    if (j.rating && !rec.personal_rating) { rec.personal_rating = j.rating; recChanged = true; }
+    if (j.entry_date && !rec.finished_at && !rec.marked_at) { rec.marked_at = j.entry_date; rec.finished_at = j.entry_date; recChanged = true; }
+    if (recChanged) { rec.updated_at = now; changed += 1; }
+  });
+  return changed;
+}
+
+/** 手动触发一次同步（导入 / 恢复备份 / 新增收藏后自动调用；也可以由页面主动调用） */
+export function syncReviewEntries() {
+  if (!db) return 0;
+  const n = syncReviewEntriesIn(db);
+  if (n > 0) { db.meta.updatedAt = nowISO(); emit(); }
+  return n;
 }
 
 /* ------------------------------------------------------------------ */
@@ -633,16 +719,20 @@ function toCSV(headers, rows) {
 }
 
 export function exportContentCSV(kind) {
-  const type = kind === 'book' ? 'book' : 'film';
+  const type = normKind(kind);
   const headers = type === 'book'
     ? ['书名', '原作名', '作者', '出版年份', '出版信息', '类型', '我的评分', '豆瓣评分', '阅读状态', '标记日期', '读完日期', '短评', '私人笔记', '封面链接', 'ISBN', '豆瓣ID', '豆瓣链接', '来源']
-    : ['标题', '原名', '导演', '年份', '国家/地区', '类型', '我的评分', '豆瓣评分', '观看状态', '标记日期', '看完日期', '短评', '私人笔记', '封面链接', '豆瓣ID', '豆瓣链接', '来源'];
+    : type === 'game'
+      ? ['游戏名', '原名', '开发商', '发行年份', '发行商 / 平台', '类型', '我的评分', '游玩状态', '标记日期', '玩完日期', '游玩时长（分钟）', '短评', '私人笔记', '封面链接', 'Steam AppID', '来源']
+      : ['标题', '原名', '导演', '年份', '国家/地区', '类型', '我的评分', '豆瓣评分', '观看状态', '标记日期', '看完日期', '短评', '私人笔记', '封面链接', '豆瓣ID', '豆瓣链接', '来源'];
   const rows = [];
   db.contents.filter((c) => c.content_type === type).forEach((c) => {
     const r = getRecordForContent(c.id) || {};
     const eids = c.external_ids || {};
     if (type === 'book') {
       rows.push([c.title, c.original_title, c.creator, c.year || '', c.publisher || '', (c.genres || []).join(' / '), r.personal_rating ?? '', r.platform_rating ?? '', r.status || '', r.marked_at || '', r.finished_at || '', r.review || '', r.private_note || '', c.cover_url || '', eids.isbn || '', eids.douban_id || '', eids.douban_url || '', r.source || '']);
+    } else if (type === 'game') {
+      rows.push([c.title, c.original_title, c.creator, c.year || '', c.publisher || '', (c.genres || []).join(' / '), r.personal_rating ?? '', r.status || '', r.marked_at || '', r.finished_at || '', r.playtime_minutes ?? '', r.review || '', r.private_note || '', c.cover_url || '', eids.steam_appid || '', r.source || '']);
     } else {
       rows.push([c.title, c.original_title, c.creator, c.year || '', c.country_or_region || '', (c.genres || []).join(' / '), r.personal_rating ?? '', r.platform_rating ?? '', r.status || '', r.marked_at || '', r.finished_at || '', r.review || '', r.private_note || '', c.cover_url || '', eids.douban_id || '', eids.douban_url || '', r.source || '']);
     }
@@ -690,6 +780,7 @@ export function restoreBackup(obj) {
   const normalized = normalizeBackup(obj);
   db = normalized;
   lastDeleted = null;
+  syncReviewEntriesIn(db);
   emit();
   return {
     contents: db.contents.length,
@@ -709,7 +800,7 @@ export function restoreBackup(obj) {
  *   review, private_note, description, raw }
  */
 export function bulkImport(kind, rows, fileName = '') {
-  const type = kind === 'book' ? 'book' : 'film';
+  const type = normKind(kind);
   const report = { total: rows.length, added: 0, updated: 0, skipped: 0, failed: 0, failures: [] };
   const now = nowISO();
 
@@ -783,7 +874,8 @@ export function bulkImport(kind, rows, fileName = '') {
             if (row.platform_rating != null && Number(row.platform_rating) !== Number(record.platform_rating)) { nextRecord.platform_rating = Number(row.platform_rating); recordChanged = true; }
             if (row.marked_at && normalizeDate(row.marked_at) !== record.marked_at) { nextRecord.marked_at = normalizeDate(row.marked_at); recordChanged = true; }
             if (row.finished_at && normalizeDate(row.finished_at) !== record.finished_at) { nextRecord.finished_at = normalizeDate(row.finished_at); recordChanged = true; }
-            if (row.review && String(row.review).trim() !== (record.review || '')) { nextRecord.review = String(row.review).trim(); recordChanged = true; }
+            // 手动写下的短评（例如随手记同步过来的）不被导入数据覆盖；只补空
+            if (row.review && !(record.review && record.source === 'manual') && String(row.review).trim() !== (record.review || '')) { nextRecord.review = String(row.review).trim(); recordChanged = true; }
             if (row.private_note && String(row.private_note).trim() !== (record.private_note || '')) { nextRecord.private_note = String(row.private_note).trim(); recordChanged = true; }
           }
           if (recordChanged) {
@@ -836,8 +928,9 @@ export function bulkImport(kind, rows, fileName = '') {
     }
   });
 
+  const synced = syncReviewEntriesIn(db);
   db.meta.updatedAt = now;
-  db.meta.lastImport = { fileName, kind: type, at: now, total: report.total, added: report.added, updated: report.updated, skipped: report.skipped, failed: report.failed };
+  db.meta.lastImport = { fileName, kind: type, at: now, total: report.total, added: report.added, updated: report.updated, skipped: report.skipped, failed: report.failed, synced };
   emit();
   return report;
 }
@@ -860,6 +953,7 @@ export function storageInfo() {
     contents: db.contents.length,
     films: db.contents.filter((c) => c.content_type === 'film').length,
     books: db.contents.filter((c) => c.content_type === 'book').length,
+    games: db.contents.filter((c) => c.content_type === 'game').length,
     journal: db.journal.length,
     collections: db.collections.length,
   };

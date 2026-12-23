@@ -2,9 +2,13 @@
 
 import { getDB, getRecordsForContent, getRecordForContent } from '../store.js';
 import { esc, icon, debounce, fmtDate } from '../ui.js';
-import { STATUS_META, statusLabel } from '../data/presets.js';
-import { posterCardHTML, starsHTML, kindLabel } from '../views.js';
+import { statusMetaFor, statusLabel } from '../data/presets.js';
+import { posterCardHTML, starsHTML, kindLabel, fmtPlaytime } from '../views.js';
 import { openContentDetail, openContentForm } from '../features/content.js';
+
+const KIND_LABEL = { film: '电影', book: '书籍', game: '游戏' };
+const KIND_UNIT = { film: '部', book: '本', game: '款' };
+const CREATOR_LABEL = { film: '导演', book: '作者', game: '开发商' };
 
 const state = {
   tab: 'film',
@@ -73,6 +77,7 @@ function filtered() {
     year: (a, b) => (b.c.year || 0) - (a.c.year || 0) || a.c.title.localeCompare(b.c.title, 'zh'),
     title: (a, b) => a.c.title.localeCompare(b.c.title, 'zh'),
     finished: (a, b) => String(b.rec.finished_at || b.rec.marked_at || '').localeCompare(String(a.rec.finished_at || a.rec.marked_at || '')),
+    playtime: (a, b) => (b.rec.playtime_minutes || 0) - (a.rec.playtime_minutes || 0) || a.c.title.localeCompare(b.c.title, 'zh'),
   }[state.sort] || ((a, b) => 0);
 
   return list.sort(cmp);
@@ -89,10 +94,10 @@ function activeFilterCount() {
 function statsHTML() {
   const items = tabContents().map((c) => ({ c, rec: getRecordForContent(c.id) || {} }));
   const kind = state.tab;
-  const statusList = STATUS_META[kind === 'book' ? 'book' : 'film'];
+  const statusList = statusMetaFor(kind);
   const counts = {};
   statusList.forEach((s) => { counts[s.key] = 0; });
-  let rated = 0; let sum = 0; let platformSum = 0; let platformN = 0;
+  let rated = 0; let sum = 0; let platformSum = 0; let platformN = 0; let playMinutes = 0;
   const dist = [0, 0, 0, 0, 0]; // 1..5
   items.forEach(({ rec }) => {
     if (rec.status && counts[rec.status] != null) counts[rec.status] += 1;
@@ -102,15 +107,18 @@ function statsHTML() {
       dist[bucket - 1] += 1;
     }
     if (rec.platform_rating) { platformSum += rec.platform_rating; platformN += 1; }
+    if (rec.playtime_minutes) playMinutes += rec.playtime_minutes;
   });
   const avg = rated ? (sum / rated).toFixed(1) : '—';
   const maxDist = Math.max(1, ...dist);
   const primary = statusList.slice(0, 2).map((s) => `<span class="lib-stat-pill">${esc(s.label)} <b>${counts[s.key]}</b></span>`).join('');
   const extra = statusList.slice(2).filter((s) => counts[s.key] > 0).map((s) => `<span class="lib-stat-pill">${esc(s.label)} <b>${counts[s.key]}</b></span>`).join('');
+  const hoursText = playMinutes >= 60 ? String(Math.round(playMinutes / 60)) : '';
   return `
-    <span class="lib-stat-pill ${kind === 'book' ? 'red' : 'red'}">共 <b>${items.length}</b> ${kind === 'book' ? '本' : '部'}</span>
+    <span class="lib-stat-pill ${kind === 'book' ? 'red' : 'red'}">共 <b>${items.length}</b> ${KIND_UNIT[kind] || '部'}</span>
     ${primary}${extra}
-    <span class="lib-stat-pill">我的均分 <b>${avg}</b></span>
+    ${kind === 'game' && playMinutes ? `<span class="lib-stat-pill">总游玩时长 <b>${hoursText || (Math.round(playMinutes / 6) / 10)}</b> 小时</span>` : ''}
+    ${kind !== 'game' ? `<span class="lib-stat-pill">我的均分 <b>${avg}</b></span>` : ''}
     ${platformN ? `<span class="lib-stat-pill">豆瓣均分 <b>${(platformSum / platformN).toFixed(1)}</b></span>` : ''}
     <span class="lib-stat-pill" title="我的评分分布（1–5 星）">评分分布
       <span class="rating-bars" aria-hidden="true">${dist.map((n) => `<i style="height:${Math.max(2, Math.round((n / maxDist) * 20))}px" title="${n} 条"></i>`).join('')}</span>
@@ -121,11 +129,12 @@ function statsHTML() {
 function filterOptionsHTML() {
   const items = tabContents();
   const kind = state.tab;
-  const statusList = STATUS_META[kind === 'book' ? 'book' : 'film'];
+  const statusList = statusMetaFor(kind);
   const years = uniqueSorted(items.map((c) => c.year));
   const genres = uniqueSorted(items.flatMap((c) => c.genres || []));
   const countries = uniqueSorted(items.map((c) => c.country_or_region));
   const creators = uniqueSorted(items.flatMap((c) => creatorTokens(c)));
+  const creatorLabel = CREATOR_LABEL[kind] || '导演';
   const opt = (val, label, current) => `<option value="${esc(val)}"${String(current) === String(val) ? ' selected' : ''}>${esc(label)}</option>`;
   return `
     <select class="select" data-filter="status" aria-label="按状态筛选">
@@ -144,8 +153,8 @@ function filterOptionsHTML() {
       ${opt('all', '全部国家 / 地区', state.country)}
       ${countries.map((g) => opt(g, g, state.country)).join('')}
     </select>` : ''}
-    <select class="select" data-filter="creator" aria-label="按${kind === 'book' ? '作者' : '导演'}筛选">
-      ${opt('all', kind === 'book' ? '全部作者' : '全部导演', state.creator)}
+    <select class="select" data-filter="creator" aria-label="按${creatorLabel}筛选">
+      ${opt('all', `全部${creatorLabel}`, state.creator)}
       ${creators.map((g) => opt(g, g, state.creator)).join('')}
     </select>
     <select class="select" data-filter="minRating" aria-label="按最低评分筛选">
@@ -157,7 +166,8 @@ function filterOptionsHTML() {
     <select class="select" data-filter="sort" aria-label="排序方式">
       ${opt('added', '排序：最近添加', state.sort)}
       ${opt('rating', '排序：我的评分最高', state.sort)}
-      ${opt('finished', '排序：最近看完 / 读完', state.sort)}
+      ${kind === 'game' ? opt('playtime', '排序：游玩时长最长', state.sort) : ''}
+      ${opt('finished', `排序：最近${kind === 'book' ? '读完' : kind === 'game' ? '玩完 / 标记' : '看完'}`, state.sort)}
       ${opt('year', '排序：作品年份最新', state.sort)}
       ${opt('title', '排序：标题', state.sort)}
     </select>
@@ -188,6 +198,17 @@ function resultsHTML() {
         </div>
       </div>`;
     }
+    if (state.tab === 'game') {
+      return `<div class="empty">
+        <span class="empty-mark">游</span>
+        <h3>游戏收藏还空着</h3>
+        <p>在「随手记」里记一条游戏短评，或者手动添加一款玩过的游戏。</p>
+        <div class="empty-actions">
+          <button type="button" class="btn btn-primary btn-sm" data-action="lib-add">＋ 添加游戏</button>
+          <a class="btn btn-line btn-sm" href="#/journal">去随手记写短评</a>
+        </div>
+      </div>`;
+    }
     return `<div class="empty">
       <span class="empty-mark">影</span>
       <h3>还没有电影</h3>
@@ -201,7 +222,7 @@ function resultsHTML() {
 
   const shown = list.slice(0, state.limit);
   const moreHTML = list.length > shown.length
-    ? `<div class="load-more-wrap"><button type="button" class="btn btn-line" data-action="lib-more">显示更多（还有 ${list.length - shown.length} ${state.tab === 'book' ? '本' : '部'}）</button></div>`
+    ? `<div class="load-more-wrap"><button type="button" class="btn btn-line" data-action="lib-more">显示更多（还有 ${list.length - shown.length} ${KIND_UNIT[state.tab] || '部'}）</button></div>`
     : '';
 
   if (state.view === 'list') {
@@ -214,8 +235,9 @@ function resultsHTML() {
         </span>
         <span class="row-side">
           ${rec.personal_rating ? starsHTML(rec.personal_rating) : '<span class="muted" style="font-size:11px">未评分</span>'}
-          ${rec.platform_rating ? `<span class="douban">豆瓣 ${esc(rec.platform_rating)}</span>` : ''}
-          <span class="badge${rec.status === 'watched' || rec.status === 'read' ? ' ink' : ''}">${esc(statusLabel(c.content_type, rec.status))}</span>
+          ${c.content_type === 'game' && rec.playtime_minutes ? `<span class="douban">已玩 ${esc(fmtPlaytime(rec.playtime_minutes))}</span>` : ''}
+          ${rec.platform_rating && c.content_type !== 'game' ? `<span class="douban">豆瓣 ${esc(rec.platform_rating)}</span>` : ''}
+          <span class="badge${['watched', 'read', 'played'].includes(rec.status) ? ' ink' : ''}">${esc(statusLabel(c.content_type, rec.status))}</span>
         </span>
       </button></li>`).join('')}</ol>${moreHTML}`;
   }
@@ -243,17 +265,17 @@ function updateResults() {
 function resultLineHTML() {
   const n = filtered().length;
   const total = tabContents().length;
-  return `<span>${state.q.trim() ? `搜索「${esc(state.q.trim())}」 · ` : ''}显示 ${n} / ${total} ${state.tab === 'book' ? '本' : '部'}</span>
+  return `<span>${state.q.trim() ? `搜索「${esc(state.q.trim())}」 · ` : ''}显示 ${n} / ${total} ${KIND_UNIT[state.tab] || '部'}</span>
     ${activeFilterCount() ? '<button type="button" class="text-btn muted" data-action="lib-reset">清除筛选</button>' : ''}`;
 }
 
 export function title() {
-  return state.tab === 'book' ? '书籍收藏' : '电影收藏';
+  return state.tab === 'game' ? '游戏收藏' : state.tab === 'book' ? '书籍收藏' : '电影收藏';
 }
 
 export function render(ctx) {
   pageCtx = ctx;
-  const qTab = ctx.query.tab === 'book' || ctx.query.tab === 'film' ? ctx.query.tab : null;
+  const qTab = ['book', 'film', 'game'].includes(ctx.query.tab) ? ctx.query.tab : null;
   // 通过链接 / 首页票根切换电影 ↔ 书籍时，重置筛选，避免把电影的筛选条件带到书架上
   if (qTab && qTab !== state.tab) {
     state.tab = qTab;
@@ -280,19 +302,31 @@ export function render(ctx) {
 
   const films = getDB().contents.filter((c) => c.content_type === 'film').length;
   const books = getDB().contents.filter((c) => c.content_type === 'book').length;
+  const games = getDB().contents.filter((c) => c.content_type === 'game').length;
   const kind = state.tab;
-  const kinds = kind === 'book' ? '书籍' : '电影';
+  const kinds = KIND_LABEL[kind] || '电影';
+  const creatorLabel = CREATOR_LABEL[kind] || '导演';
+  const ledeText = kind === 'book'
+    ? '读到一半的书也可以先放在「在读」里。'
+    : kind === 'game'
+      ? '玩过的、在玩的、想玩的，都算数。游玩时长与评测来自你的 Steam 公开资料，评分由你自己打。'
+      : '看过的、想看的，都算数。';
+  const noteText = kind === 'book'
+    ? `书籍共 ${tabContents().length} 条。豆瓣评分与「我的评分」分开保存；导入的豆瓣记录来自你提供的导出文件，不是实时同步。`
+    : kind === 'game'
+      ? `游戏共 ${tabContents().length} 条。游玩时长、类型与 Steam 评测文字来自你公开的 Steam 资料（2026-12 抓取），不是实时同步；「我的评分」由你自己打。`
+      : `电影共 ${tabContents().length} 条。豆瓣评分与「我的评分」分开保存；导入的豆瓣记录来自你提供的导出文件，不是实时同步。`;
 
   return `<div class="page library-page">
     <div class="page-head">
       <div>
         <p class="kicker">Library · 收藏</p>
         <h1 class="page-title">我的<em>${kinds}</em>收藏</h1>
-        <p class="lede">电影与书，按你自己的方式收着。${kind === 'book' ? '读到一半的书也可以先放在「在读」里。' : '看过的、想看的，都算数。'}</p>
+        <p class="lede">电影、书与游戏，按你自己的方式收着。${ledeText}</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button type="button" class="btn btn-line btn-sm" data-action="lib-import">${icon('upload', 15)} 导入豆瓣记录</button>
-        <button type="button" class="btn btn-primary" data-action="lib-add">${icon('plus', 16)} 添加${kinds}</button>
+        ${kind !== 'game' ? `<button type="button" class="btn btn-line btn-sm" data-action="lib-import">${icon('upload', 15)} 导入豆瓣记录</button>` : ''}
+        <button type="button" class="btn btn-primary" data-action="lib-add">${icon('plus', 16)} 添加${kinds === '书籍' ? '书籍' : kinds === '游戏' ? '游戏' : '电影'}</button>
       </div>
     </div>
 
@@ -300,6 +334,7 @@ export function render(ctx) {
       <div class="seg" role="tablist" aria-label="收藏类型">
         <button type="button" role="tab" aria-selected="${kind === 'film'}" class="${kind === 'film' ? 'active' : ''}" data-action="lib-tab" data-tab="film">${icon('film', 15)} 电影 <span class="cnt">${films}</span></button>
         <button type="button" role="tab" aria-selected="${kind === 'book'}" class="${kind === 'book' ? 'active' : ''}" data-action="lib-tab" data-tab="book">${icon('book', 15)} 书籍 <span class="cnt">${books}</span></button>
+        <button type="button" role="tab" aria-selected="${kind === 'game'}" class="${kind === 'game' ? 'active' : ''}" data-action="lib-tab" data-tab="game">${icon('game', 15)} 游戏 <span class="cnt">${games}</span></button>
       </div>
       <div class="muted" style="font-size:12px">点按海报查看 / 修改评分与笔记</div>
     </div>
@@ -307,7 +342,7 @@ export function render(ctx) {
     <div class="lib-toolbar">
       <div class="search-box">
         ${icon('search', 17)}
-        <input class="input" id="lib-search" type="search" placeholder="搜索标题、${kind === 'book' ? '作者' : '导演'}、类型、短评、笔记…" value="${esc(state.q)}" aria-label="搜索收藏" autocomplete="off">
+        <input class="input" id="lib-search" type="search" placeholder="搜索标题、${creatorLabel}、类型、短评、笔记…" value="${esc(state.q)}" aria-label="搜索收藏" autocomplete="off">
       </div>
       <button type="button" class="filter-toggle${['status', 'year', 'genre', 'country', 'creator', 'minRating'].some((k) => state[k] !== 'all') ? ' has-filter' : ''}" id="lib-filter-toggle" aria-expanded="false">${icon('filter', 15)} 筛选</button>
       <div class="view-toggle" role="group" aria-label="视图切换">
@@ -324,7 +359,7 @@ export function render(ctx) {
 
     <div class="storage-note">
       ${icon('info', 14)}
-      <span>${kind === 'book' ? '书籍' : '电影'}共 ${tabContents().length} 条。豆瓣评分与「我的评分」分开保存；导入的豆瓣记录来自你提供的导出文件，不是实时同步。</span>
+      <span>${esc(noteText)}</span>
     </div>
   </div>`;
 }
@@ -387,6 +422,7 @@ export function mount(root, ctx) {
       return;
     }
     if (action === 'lib-import') {
+      if (state.tab === 'game') return;
       import('../features/importer.js').then((m) => m.openImporter({ kind: state.tab }));
       return;
     }

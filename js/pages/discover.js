@@ -9,7 +9,7 @@ import {
   esc, icon, toast, confirmDialog, openModal, debounce, normalizeDate, todayISO, hashString,
 } from '../ui.js';
 import { THEMES, THEME_MAP, JOURNAL_TYPE_MAP } from '../data/presets.js';
-import { posterCardHTML, noteCardHTML, coverHTML, safeUrl, tagColor, starsHTML } from '../views.js';
+import { posterCardHTML, noteCardHTML, coverHTML, safeUrl, tagColor, starsHTML, kindLabel } from '../views.js';
 import { openContentDetail } from '../features/content.js';
 import { navigate } from '../app.js';
 
@@ -17,7 +17,7 @@ const TINTS = ['#F3DFD6', '#F5E6C2', '#E2E8D8', '#DCE6EA', '#EBDDE1', '#EFE4D0']
 
 let connPair = null;
 let collFilter = 'all';
-const CAT_ORDER = ['主题', '类型', '影人', '年代', '书单', '互文'];
+const CAT_ORDER = ['主题', '类型', '影人', '年代', '书单', '互文', '游戏'];
 
 export function title(ctx) {
   const path = (ctx.route && ctx.route.path) || '';
@@ -133,7 +133,7 @@ function connectionHTML() {
   }
   const { a, b, reason } = connPair;
   const itemHTML = (it) => `<div class="conn-item">
-    <div class="ci-type">${it.type === 'content' ? (it.c.content_type === 'book' ? '书籍' : '电影') : '手记'}</div>
+    <div class="ci-type">${it.type === 'content' ? kindLabel(it.c.content_type) : '手记'}</div>
     <div class="ci-title">${esc(it.label)}</div>
     <div class="muted" style="font-size:11px;margin-top:2px">${esc(it.sub)}</div>
   </div>`;
@@ -277,7 +277,7 @@ function collectionItemRow(it, collId) {
         <div class="poster-frame">${coverHTML(c)}</div>
         <div class="poster-meta"><h3>${esc(c.title)}</h3><div class="pm-sub">${esc([c.year, c.creator].filter(Boolean).join(' · '))}</div></div>
       </button>
-      <div class="ci-main"><h4>${esc(c.title)}</h4><p>${esc([c.content_type === 'book' ? '书籍' : '电影', c.year, c.creator].filter(Boolean).join(' · '))}${rec.personal_rating ? ` · 我的 ${esc(rec.personal_rating)} 星` : ''}</p></div>
+      <div class="ci-main"><h4>${esc(c.title)}</h4><p>${esc([kindLabel(c.content_type), c.year, c.creator].filter(Boolean).join(' · '))}${rec.personal_rating ? ` · 我的 ${esc(rec.personal_rating)} 星` : ''}</p></div>
       <button type="button" class="ci-remove" data-action="coll-remove" data-coll="${esc(collId)}" data-type="content" data-id="${esc(c.id)}" aria-label="从专题移除《${esc(c.title)}》">${icon('close', 16)}</button>
     </div>`;
   }
@@ -301,7 +301,7 @@ function renderCollection(coll) {
   const curationList = `<ol class="curation-list">${contentItems.map((it, i) => {
     const c = getContent(it.item_id);
     const rec = getRecordForContent(c.id) || {};
-    const meta = [c.content_type === 'book' ? '书籍' : '电影', c.year, c.creator].filter(Boolean).join(' · ');
+    const meta = [kindLabel(c.content_type), c.year, c.creator].filter(Boolean).join(' · ');
     return `<li class="curation-item">
       <span class="cur-no">${String(i + 1).padStart(2, '0')}</span>
       <button type="button" class="cur-cover cover-box" data-action="open-content" data-id="${esc(c.id)}" aria-label="查看《${esc(c.title)}》">${coverHTML(c)}</button>
@@ -452,7 +452,7 @@ function openCollectionAdd(collectionId) {
       const on = selected.has(key);
       return `<button type="button" class="linked-item" data-pick="${esc(key)}" style="background:${on ? 'var(--mustard-soft)' : 'var(--paper)'};border-color:${on ? 'var(--ink)' : 'var(--line-2)'}">
         <span style="width:26px;height:38px;border-radius:3px;overflow:hidden;flex:none;display:block;position:relative" class="cover-box">${coverHTML(c)}</span>
-        <span class="li-body"><b>${esc(c.title)}</b> <span class="muted" style="font-size:11.5px">${esc([c.content_type === 'book' ? '书籍' : '电影', c.year, c.creator].filter(Boolean).join(' · '))}</span></span>
+        <span class="li-body"><b>${esc(c.title)}</b> <span class="muted" style="font-size:11.5px">${esc([kindLabel(c.content_type), c.year, c.creator].filter(Boolean).join(' · '))}</span></span>
         <span class="badge ${on ? 'ink' : ''}">${on ? '已选' : '选择'}</span>
       </button>`;
     }).join('')}</div>`;

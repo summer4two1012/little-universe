@@ -97,7 +97,7 @@ function recallHTML(db) {
   const line = (r && r.review) || c.description || '';
   inner = `<div class="recall-body">${esc(c.title)}${c.original_title ? ` <span style="font-family:var(--latin);font-style:italic;font-size:15px;opacity:.7">${esc(c.original_title)}</span>` : ''}</div>
     ${line ? `<p style="font-family:var(--sans);font-size:14px;line-height:1.7;opacity:.86;margin:0 0 10px">${esc(line)}</p>` : ''}`;
-  meta = [c.content_type === 'book' ? '书籍' : '电影', c.year, c.creator].filter(Boolean).join(' · ');
+  meta = [c.content_type === 'book' ? '书籍' : c.content_type === 'game' ? '游戏' : '电影', c.year, c.creator].filter(Boolean).join(' · ');
   return `<div class="recall">
     <span class="kicker">抽一张 · Recall</span>
     ${inner}
@@ -116,13 +116,20 @@ export function render(ctx) {
   const dateStr = `${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日`;
   const films = db.contents.filter((c) => c.content_type === 'film');
   const books = db.contents.filter((c) => c.content_type === 'book');
+  const games = db.contents.filter((c) => c.content_type === 'game');
   const notes = db.journal;
 
   const filmWantN = db.contents.filter((c) => c.content_type === 'film' && (getRecordForContent(c.id) || {}).status === 'want_to_watch').length;
   const bookWantN = db.contents.filter((c) => c.content_type === 'book' && (getRecordForContent(c.id) || {}).status === 'want_to_read').length;
+  const gameWantN = db.contents.filter((c) => c.content_type === 'game' && (getRecordForContent(c.id) || {}).status === 'want_to_play').length;
 
+  // 最近收藏：按「看完 / 读完 / 玩完 / 标记」的日期排，让三种媒介混在一起；没有日期的按加入时间
+  const recentStamp = (c) => {
+    const r = getRecordForContent(c.id) || {};
+    return r.finished_at || r.marked_at || c.created_at || '';
+  };
   const recentContents = [...db.contents]
-    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .sort((a, b) => String(recentStamp(b)).localeCompare(String(recentStamp(a))))
     .slice(0, 8);
   const recentNotes = [...notes]
     .sort((a, b) => String(b.entry_date || b.created_at).localeCompare(String(a.entry_date || a.created_at)))
@@ -139,7 +146,7 @@ export function render(ctx) {
       <div>
         <div class="hero-date">${esc(dateStr)} · ${WEEKDAYS[now.getDay()]}</div>
         <h1 class="hero-title">${greetingForHour(hour)}。<br>把值得记住的事，<span class="hl">慢慢收进来。</span></h1>
-        <p class="hero-sub">这里收藏你看过的电影、读过的书，还有那些一闪而过的念头与瞬间。</p>
+        <p class="hero-sub">这里收藏你看过的电影、读过的书、玩过的游戏，还有那些一闪而过的念头与瞬间。</p>
         <p class="hero-en">A little universe of your own — capture first, organize later.</p>
       </div>
       <div class="orbit-wrap">${orbitBadgeHTML()}</div>
@@ -161,6 +168,7 @@ export function render(ctx) {
         <span class="capture-hint" style="margin-right:2px">或者，先记一部作品：</span>
         <button type="button" class="btn btn-line btn-sm" data-action="add-film">${icon('film', 15)} ＋ 标记电影</button>
         <button type="button" class="btn btn-line btn-sm" data-action="add-book">${icon('book', 15)} ＋ 添加书籍</button>
+        <button type="button" class="btn btn-line btn-sm" data-action="add-game">${icon('game', 15)} ＋ 添加游戏</button>
       </div>
     </section>
 
@@ -171,22 +179,26 @@ export function render(ctx) {
       <a class="stat-ticket" href="#/library?tab=book" style="--tint:var(--blue)">
         <span class="st-label">书籍</span><span class="st-num">${books.length}</span><span class="st-en">books</span>
       </a>
+      <a class="stat-ticket" href="#/library?tab=game" style="--tint:var(--sage)">
+        <span class="st-label">游戏</span><span class="st-num">${games.length}</span><span class="st-en">games</span>
+      </a>
       <a class="stat-ticket" href="#/journal" style="--tint:var(--mustard)">
         <span class="st-label">手记</span><span class="st-num">${notes.length}</span><span class="st-en">notes</span>
       </a>
-      <a class="stat-ticket" href="#/discover" style="--tint:var(--sage)">
+      <a class="stat-ticket" href="#/discover" style="--tint:var(--plum)">
         <span class="st-label">专题</span><span class="st-num">${db.collections.length}</span><span class="st-en">collections</span>
       </a>
     </section>
 
-    ${(filmWantN + bookWantN) > 0 ? `<section class="pick-band" aria-label="随机推荐">
+    ${(filmWantN + bookWantN + gameWantN) > 0 ? `<section class="pick-band" aria-label="随机推荐">
       <div class="pick-band-text">
         <span class="kicker plain red">Pick · 今天看什么</span>
-        <p><b>${filmWantN}</b> 部电影、<b>${bookWantN}</b> 本书在「想看」里等你。不想挑？掷一次骰子，抽到不喜欢就换一部。</p>
+        <p><b>${filmWantN}</b> 部电影、<b>${bookWantN}</b> 本书${gameWantN ? `、<b>${gameWantN}</b> 款游戏` : ''}在「想看」里等你。不想挑？掷一次骰子，抽到不喜欢就换一部。</p>
       </div>
       <div class="pick-band-actions">
         <a class="btn btn-ink btn-sm" href="#/pick?type=film&draw=1">${icon('shuffle', 15)} 抽一部电影</a>
         <a class="btn btn-line btn-sm" href="#/pick?type=book&draw=1">${icon('shuffle', 15)} 抽一本书</a>
+        ${gameWantN ? `<a class="btn btn-line btn-sm" href="#/pick?type=game&draw=1">${icon('shuffle', 15)} 抽一款游戏</a>` : ''}
         <a class="text-btn" href="#/pick">随机推荐页 →</a>
       </div>
     </section>` : ''}
@@ -194,8 +206,9 @@ export function render(ctx) {
     ${(() => {
       const watchedN = db.contents.filter((c) => c.content_type === 'film' && (getRecordForContent(c.id) || {}).status === 'watched').length;
       const readN = db.contents.filter((c) => c.content_type === 'book' && (getRecordForContent(c.id) || {}).status === 'read').length;
-      if (watchedN + readN < 5) return '';
-      return `<a class="home-insight-link" href="#/insights">${icon('sparkle', 15)} <span><b>${watchedN}</b> 部电影、<b>${readN}</b> 本书算出的你：评分、类型、年代、影人与短评词云</span><em>查看数据画像 →</em></a>`;
+      const playedN = db.contents.filter((c) => c.content_type === 'game' && ['played', 'playing'].includes((getRecordForContent(c.id) || {}).status)).length;
+      if (watchedN + readN + playedN < 5) return '';
+      return `<a class="home-insight-link" href="#/insights">${icon('sparkle', 15)} <span><b>${watchedN}</b> 部电影、<b>${readN}</b> 本书${playedN ? `、<b>${playedN}</b> 款游戏` : ''}算出的你：评分、类型、年代、影人与短评词云</span><em>查看数据画像 →</em></a>`;
     })()}
 
     <div class="home-grid">
@@ -323,6 +336,8 @@ export function mount(root, ctx) {
     if (addFilm) { openContentForm({ kind: 'film' }); return; }
     const addBook = e.target.closest('[data-action="add-book"]');
     if (addBook) { openContentForm({ kind: 'book' }); return; }
+    const addGame = e.target.closest('[data-action="add-game"]');
+    if (addGame) { openContentForm({ kind: 'game' }); return; }
     const openC = e.target.closest('[data-action="open-content"]');
     if (openC) { openContentDetail(openC.dataset.id); return; }
     const again = e.target.closest('[data-action="recall-again"]');

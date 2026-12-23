@@ -31,12 +31,15 @@ function collectYear(year) {
   const db = getDB();
   const filmItems = [];
   const bookItems = [];
+  const gameItems = [];
   db.contents.forEach((c) => {
     const r = getRecordForContent(c.id) || {};
     const y = yearOf(workDate(r));
     if (y !== year) return;
     if (c.content_type === 'book') {
       if (r.status === 'read' || r.status === 'reading' || r.status === 'paused') bookItems.push({ c, r });
+    } else if (c.content_type === 'game') {
+      if (['played', 'playing', 'paused'].includes(r.status)) gameItems.push({ c, r });
     } else if (r.status === 'watched') {
       filmItems.push({ c, r });
     }
@@ -44,7 +47,7 @@ function collectYear(year) {
   const notes = db.journal.filter((j) => yearOf(j.entry_date) === year)
     .sort((a, b) => String(a.entry_date).localeCompare(String(b.entry_date)));
 
-  return { filmItems, bookItems, notes, works: [...filmItems, ...bookItems] };
+  return { filmItems, bookItems, gameItems, notes, works: [...filmItems, ...bookItems, ...gameItems] };
 }
 
 function topCount(items, keyFn) {
@@ -120,16 +123,17 @@ function resolveTheme(db, year, info) {
   const palette = FALLBACK_PALETTES[n % FALLBACK_PALETTES.length];
   const motif = FALLBACK_MOTIFS[(n * 7) % FALLBACK_MOTIFS.length];
   const g = info.topGenre || '';
-  const has = info.films + info.books > 0;
+  const has = info.films + info.books + (info.games || 0) > 0;
+  const gamePart = info.games ? `、玩了 ${info.games} 款游戏` : '';
   return {
     auto: true,
     title: g ? `${g}之年` : `${year} 年鉴`,
     en: 'A Year in Review',
-    keywords: [g, info.films ? `${info.films} 部电影` : '', info.books ? `${info.books} 本书` : ''].filter(Boolean),
+    keywords: [g, info.films ? `${info.films} 部电影` : '', info.books ? `${info.books} 本书` : '', info.games ? `${info.games} 款游戏` : ''].filter(Boolean),
     palette,
     motif,
     essay: has
-      ? `这一年，你看了 ${info.films} 部电影、读了 ${info.books} 本书${g ? `，「${g}」出现得最多` : ''}。${info.topWork ? `最高分留给了《${info.topWork}》。` : ''}数字只是路标，真正留下来的，是那些让你停下来想了一会儿的瞬间。`
+      ? `这一年，你看了 ${info.films} 部电影、读了 ${info.books} 本书${gamePart}${g ? `，「${g}」出现得最多` : ''}。${info.topWork ? `最高分留给了《${info.topWork}》。` : ''}数字只是路标，真正留下来的，是那些让你停下来想了一会儿的瞬间。`
       : '这一年的页码还空着。等你看完一部电影、读完一本书，它们会自己走进来。',
   };
 }
@@ -137,23 +141,27 @@ function resolveTheme(db, year, info) {
 let currentTheme = null;
 
 function summaryText(year, data) {
-  const { filmItems, bookItems, notes } = data;
+  const { filmItems, bookItems, gameItems, notes } = data;
   const theme = currentTheme;
-  return `我的 ${year} 文化年鉴${theme && theme.title ? ` · ${theme.title}` : ''}（Little Universe）：看过 ${filmItems.length} 部电影，读过 ${bookItems.length} 本书，写下 ${notes.length} 条手记。`;
+  const gamePart = gameItems && gameItems.length ? `，玩了 ${gameItems.length} 款游戏` : '';
+  return `我的 ${year} 文化年鉴${theme && theme.title ? ` · ${theme.title}` : ''}（Little Universe）：看过 ${filmItems.length} 部电影，读过 ${bookItems.length} 本书${gamePart}，写下 ${notes.length} 条手记。`;
 }
 
 function renderYear(year, db) {
   const data = collectYear(year);
-  const { filmItems, bookItems, notes, works } = data;
+  const { filmItems, bookItems, gameItems, notes, works } = data;
   const hasData = works.length > 0 || notes.length > 0;
   const years = availableYears(db);
+  const hasGamesLib = db.contents.some((c) => c.content_type === 'game');
 
   const rated = works.filter(({ r }) => r.personal_rating).sort((a, b) => b.r.personal_rating - a.r.personal_rating);
   const topWork = rated[0] || null;
   const topDirectors = topCount(filmItems, ({ c }) => c.creator);
   const topAuthors = topCount(bookItems, ({ c }) => c.creator);
   const topCountries = topCount(filmItems, ({ c }) => c.country_or_region);
-  const topGenres = topCount(works, ({ c }) => c.genres || []);
+  const topGenres = topCount([...filmItems, ...bookItems], ({ c }) => c.genres || []);
+  const topGameGenres = topCount(gameItems, ({ c }) => (c.genres || []).filter((g) => !['免费开玩', '抢先体验'].includes(g)));
+  const gameHours = Math.round(gameItems.reduce((s, { r }) => s + (r.playtime_minutes || 0), 0) / 60);
 
   // 月份分布
   const monthWorks = new Array(12).fill(0);
@@ -197,6 +205,7 @@ function renderYear(year, db) {
   const theme = resolveTheme(db, year, {
     films: filmItems.length,
     books: bookItems.length,
+    games: gameItems.length,
     topGenre: topGenres.length ? topGenres[0][0] : '',
     topWork: topWork ? topWork.c.title : '',
   });
@@ -244,7 +253,7 @@ function renderYear(year, db) {
         <span class="empty-mark">${year}</span>
         <h3>${year} 年的年鉴还空着</h3>
         <p>年鉴只统计「带日期」的记录：在收藏详情里填上「看完 / 读完日期」，或给随手记填上日期，它们就会出现在对应的年份里。</p>
-        <p style="font-size:12px;color:var(--faint)">目前档案馆里共有 ${db.contents.filter((c) => c.content_type === 'film').length} 部电影、${db.contents.filter((c) => c.content_type === 'book').length} 本书、${db.journal.length} 条手记。换一个年份看看，或者回到「数据画像」看全部年份的总览。</p>
+        <p style="font-size:12px;color:var(--faint)">目前档案馆里共有 ${db.contents.filter((c) => c.content_type === 'film').length} 部电影、${db.contents.filter((c) => c.content_type === 'book').length} 本书${hasGamesLib ? `、${db.contents.filter((c) => c.content_type === 'game').length} 款游戏` : ''}、${db.journal.length} 条手记。换一个年份看看，或者回到「数据画像」看全部年份的总览。</p>
         <div class="empty-actions">
           <a class="btn btn-primary btn-sm" href="#/insights">看数据画像</a>
           <a class="btn btn-line btn-sm" href="#/library">去收藏里补日期</a>
@@ -273,9 +282,10 @@ function renderYear(year, db) {
     ${cover}
     ${preface}
 
-    <div class="yb-numbers">
+    <div class="yb-numbers${hasGamesLib ? ' has-games' : ''}">
       <div class="yb-num"><b>${filmItems.length}</b><span>部电影</span></div>
       <div class="yb-num"><b>${bookItems.length}</b><span>本书</span></div>
+      ${hasGamesLib ? `<div class="yb-num"><b>${gameItems.length}</b><span>款游戏${gameHours ? ` · ${gameHours} 小时` : ''}</span></div>` : ''}
       <div class="yb-num"><b>${notes.length}</b><span>条手记</span></div>
     </div>
 
@@ -286,7 +296,7 @@ function renderYear(year, db) {
           <div class="cover-box cover" style="position:relative;overflow:hidden">${coverHTML(topWork.c)}</div>
           <div class="info">
             <h4>《${esc(topWork.c.title)}》</h4>
-            <div class="sub">${esc([topWork.c.content_type === 'book' ? '书籍' : '电影', topWork.c.year, topWork.c.creator].filter(Boolean).join(' · '))}</div>
+            <div class="sub">${esc([topWork.c.content_type === 'book' ? '书籍' : topWork.c.content_type === 'game' ? '游戏' : '电影', topWork.c.year, topWork.c.creator].filter(Boolean).join(' · '))}</div>
             <div style="margin-bottom:8px">${starsHTML(topWork.r.personal_rating, { lg: true })} <span class="muted" style="font-size:11.5px">我的评分 ${esc(topWork.r.personal_rating)}</span></div>
             ${topWork.r.review ? `<blockquote>${esc(topWork.r.review)}</blockquote>` : ''}
             <button type="button" class="text-btn" data-action="yb-open" data-id="${esc(topWork.c.id)}" style="margin-top:8px">打开这条收藏 →</button>
@@ -298,6 +308,7 @@ function renderYear(year, db) {
           ${topAuthors.length ? `<div class="yb-pair"><div class="yp-label">最常读的作者</div><div class="yp-value">${esc(topAuthors[0][0])}</div><div class="yp-sub">${topAuthors[0][1]} 本</div></div>` : ''}
           ${topCountries.length ? `<div class="yb-pair"><div class="yp-label">最常出现的国家 / 地区</div><div class="yp-value">${esc(topCountries[0][0])}</div><div class="yp-sub">${topCountries[0][1]} 部</div></div>` : ''}
           ${topGenres.length ? `<div class="yb-pair"><div class="yp-label">最偏爱的类型</div><div class="yp-value">${esc(topGenres.slice(0, 2).map(([g]) => g).join(' / '))}</div><div class="yp-sub">${topGenres.slice(0, 3).map(([g, n]) => `${g} ${n}`).join(' · ')}</div></div>` : ''}
+          ${topGameGenres.length ? `<div class="yb-pair"><div class="yp-label">最常玩的游戏类型</div><div class="yp-value">${esc(topGameGenres.slice(0, 2).map(([g]) => g).join(' / '))}</div><div class="yp-sub">${topGameGenres.slice(0, 3).map(([g, n]) => `${g} ${n}`).join(' · ')}</div></div>` : ''}
           <div class="yb-pair"><div class="yp-label">最活跃的月份</div><div class="yp-value">${busiestMonth}</div><div class="yp-sub">${monthTotals[busiest] || 0} 条观看 / 阅读 / 手记</div></div>
           ${showCompare ? `<div class="yb-pair"><div class="yp-label">和 ${year - 1} 年相比</div><div class="yp-value">${diffW >= 0 ? `＋${diffW}` : diffW} 部 · ${diffN >= 0 ? `＋${diffN}` : diffN} 条</div><div class="yp-sub">作品与手记的变化</div></div>` : ''}
         </div>
@@ -324,7 +335,7 @@ function renderYear(year, db) {
 
     ${works.length ? `<section class="yb-section">
       <h3>年度收藏拼贴 <small>${works.length} works</small></h3>
-      <div class="collage">${works.slice(0, 24).map(({ c }) => `<a href="#/library?tab=${c.content_type === 'book' ? 'book' : 'film'}" data-action="yb-open" data-id="${esc(c.id)}" title="${esc(c.title)}" aria-label="${esc(c.title)}"><span class="cover-box" style="display:block;width:100%;height:100%;position:relative;overflow:hidden">${coverHTML(c)}</span></a>`).join('')}</div>
+      <div class="collage">${works.slice(0, 24).map(({ c }) => `<a href="#/library?tab=${c.content_type === 'book' ? 'book' : c.content_type === 'game' ? 'game' : 'film'}" data-action="yb-open" data-id="${esc(c.id)}" title="${esc(c.title)}" aria-label="${esc(c.title)}"><span class="cover-box" style="display:block;width:100%;height:100%;position:relative;overflow:hidden">${coverHTML(c)}</span></a>`).join('')}</div>
       ${works.length > 24 ? `<p class="muted" style="font-size:11.5px;margin-top:8px;text-align:center">仅展示前 24 部，共 ${works.length} 部</p>` : ''}
     </section>` : ''}
 
@@ -344,7 +355,7 @@ function renderYear(year, db) {
       </div>
     </section>` : ''}
 
-    <div class="storage-note">${icon('lock', 14)}<span>年鉴由本机数据实时计算，只统计带日期的观看 / 阅读记录与手记；分享或打印只有你主动点击时才会发生。</span></div>
+    <div class="storage-note">${icon('lock', 14)}<span>年鉴由本机数据实时计算，只统计带日期的观看 / 阅读 / 游戏记录与手记（游戏按评测 / 游玩日期计入）；分享或打印只有你主动点击时才会发生。</span></div>
   </div>`;
 }
 
