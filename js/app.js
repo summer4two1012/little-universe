@@ -218,9 +218,22 @@ async function boot() {
   // PWA Service Worker（仅 https / localhost 生效）
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     window.addEventListener('load', () => {
+      const hadController = !!navigator.serviceWorker.controller;
       navigator.serviceWorker.register('./sw.js').catch((err) => {
         console.warn('[Little Universe] Service Worker 注册失败：', err);
       });
+      // 新版 Service Worker 接管后自动刷新一次，避免老访客停留在旧版页面上
+      if (hadController) {
+        let reloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (reloaded) return;
+          try { if (sessionStorage.getItem('lu:sw-reloaded')) return; sessionStorage.setItem('lu:sw-reloaded', '1'); } catch { /* ignore */ }
+          reloaded = true;
+          location.reload();
+        });
+      } else {
+        try { sessionStorage.removeItem('lu:sw-reloaded'); } catch { /* ignore */ }
+      }
     });
   }
 }

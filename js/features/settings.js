@@ -122,10 +122,10 @@ export function openSettings() {
     <div class="set-section">
       <h4>${icon('info', 17)} 这一版完成了什么</h4>
       <ul class="kv-list">
-        <li><b>已实现：</b>六个模块（首页 / 收藏 / 随手记 / 探索 / AI 助手 / 年度回顾）、电影与书籍的增删改查、搜索与筛选、评分与笔记、手记、专题、本地检索、JSON / CSV 导出、JSON 恢复、豆瓣 CSV / JSON 导入、PWA 离线外壳。</li>
+        <li><b>已实现：</b>首页 / 收藏（电影 / 书 / 游戏）/ 随手记（作品短评）/ 探索（策展专题）/ AI 助手 / 数据画像 / 年度回顾（可视化报告）/ 今天看什么（随机推荐）、JSON / CSV 导出、JSON 恢复、豆瓣 CSV / JSON 导入、云端同步（跨设备）、PWA 离线外壳。</li>
         <li><b>本地逻辑（不是大模型）：</b>AI 助手默认做的是关键词 / 主题词匹配与简单统计；「探索」的主题匹配和「意外的连接」也是本地规则。</li>
         <li><b>可选真实 AI：</b>在「AI 助手」页底部可以自行填入 OpenAI 兼容接口，开启后基于本地检索结果回答，需你主动勾选同意。</li>
-        <li><b>还没做：</b>云端账号与多设备同步、自动备份、豆瓣实时同步（豆瓣无官方个人 API）、图片 / 语音快速收集。</li>
+        <li><b>还没做：</b>账号体系（云端同步用 GitHub 令牌，没有自己的登录）、定时自动备份、豆瓣实时同步（豆瓣无官方个人 API）、图片 / 语音快速收集。</li>
       </ul>
     </div>
 
@@ -140,7 +140,7 @@ export function openSettings() {
       <p>会删除所有收藏、手记、专题和设置（包括已填的 AI 接口配置）。清空后几秒内可以点底部提示条撤销；超过时间就只能靠你导出的备份恢复了。</p>
       <div class="btn-row"><button type="button" class="btn btn-danger btn-sm" data-act="clear-all">清空全部数据…</button></div>
     </div>
-    <p class="hint" style="font-size:11px;color:var(--faint);text-align:center">Little Universe · 个人文化档案馆 · v1.7.0</p>
+    <p class="hint" style="font-size:11px;color:var(--faint);text-align:center">Little Universe · 个人文化档案馆 · v1.7.1</p>
   `;
 
   let ref;

@@ -1,7 +1,7 @@
 // Little Universe · Service Worker
 // 缓存应用外壳，让 PWA 在离线时至少能打开基础界面（数据仍在本机 localStorage / 内存中）。
 
-const CACHE_NAME = 'little-universe-shell-v1.7.0';
+const CACHE_NAME = 'little-universe-shell-v1.7.1';
 
 const APP_SHELL = [
   './',
@@ -86,17 +86,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 静态资源：缓存优先，未命中再走网络并回填
+  // 静态资源：网络优先（在线时总是拿到最新代码），失败时回退到缓存（离线可用），成功后回填缓存
   event.respondWith(
-    caches.match(req).then((hit) => {
-      if (hit) return hit;
-      return fetch(req).then((res) => {
-        if (res && res.ok && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
-        }
-        return res;
-      }).catch(() => hit);
-    })
+    fetch(req).then((res) => {
+      if (res && res.ok && res.type === 'basic') {
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+      }
+      return res;
+    }).catch(() => caches.match(req).then((hit) => hit || caches.match('./index.html')))
   );
 });
