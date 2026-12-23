@@ -225,11 +225,13 @@ function renderYear(year, db) {
       ${works.length > 24 ? `<p class="muted" style="font-size:11.5px;margin-top:8px;text-align:center">仅展示前 24 部，共 ${works.length} 部</p>` : ''}
     </section>` : ''}
 
-    ${topTags.length ? `<section class="yb-section">
+    ${(topTags.length || topGenres.length) ? `<section class="yb-section">
       <h3>关键词与标签 <small>Words of the year</small></h3>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         ${topTags.map(([t, n], i) => `<span class="tag ${tagColor(t)}" style="font-size:${i < 3 ? 14 : 12}px;padding:${i < 3 ? '3px 10px' : '2px 8px'}">${esc(t)}${n > 1 ? ` ×${n}` : ''}</span>`).join('')}
+        ${topGenres.slice(0, topTags.length ? 8 : 14).map(([g, n], i) => `<span class="tag ${tagColor(g)}" style="font-size:${!topTags.length && i < 3 ? 14 : 12}px;padding:${!topTags.length && i < 3 ? '3px 10px' : '2px 8px'}">${esc(g)}${n > 1 ? ` ×${n}` : ''}</span>`).join('')}
       </div>
+      ${!topTags.length ? '<p class="muted" style="font-size:11.5px;margin-top:8px">今年还没有带标签的手记，这里先列出你看过的作品里最常出现的类型；写手记时加上标签，它们也会出现在这里。</p>' : ''}
     </section>` : ''}
 
     ${pickQuotes.length ? `<section class="yb-section">

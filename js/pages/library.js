@@ -18,7 +18,11 @@ const state = {
   minRating: 'all',
   sort: 'added',
   filtersOpen: false,
+  limit: 48,
 };
+
+const PAGE_SIZE = 48;
+function resetLimit() { state.limit = PAGE_SIZE; }
 
 let pageCtx = null;
 let searchBound = false;
@@ -191,8 +195,13 @@ function resultsHTML() {
     </div>`;
   }
 
+  const shown = list.slice(0, state.limit);
+  const moreHTML = list.length > shown.length
+    ? `<div class="load-more-wrap"><button type="button" class="btn btn-line" data-action="lib-more">显示更多（还有 ${list.length - shown.length} ${state.tab === 'book' ? '本' : '部'}）</button></div>`
+    : '';
+
   if (state.view === 'list') {
-    return `<ol class="catalog-list">${list.map(({ c, rec }, i) => `
+    return `<ol class="catalog-list">${shown.map(({ c, rec }, i) => `
       <li><button type="button" class="catalog-row" data-action="open-content" data-id="${esc(c.id)}">
         <span class="row-no">${String(i + 1).padStart(2, '0')}</span>
         <span class="row-main">
@@ -204,10 +213,10 @@ function resultsHTML() {
           ${rec.platform_rating ? `<span class="douban">豆瓣 ${esc(rec.platform_rating)}</span>` : ''}
           <span class="badge${rec.status === 'watched' || rec.status === 'read' ? ' ink' : ''}">${esc(statusLabel(c.content_type, rec.status))}</span>
         </span>
-      </button></li>`).join('')}</ol>`;
+      </button></li>`).join('')}</ol>${moreHTML}`;
   }
 
-  return `<div class="poster-wall">${list.map(({ c, rec }) => posterCardHTML(c, rec, { showSample: true })).join('')}</div>`;
+  return `<div class="poster-wall">${shown.map(({ c, rec }) => posterCardHTML(c, rec, { showSample: true })).join('')}</div>${moreHTML}`;
 }
 
 function updateResults() {
@@ -240,7 +249,14 @@ export function title() {
 
 export function render(ctx) {
   pageCtx = ctx;
-  if (ctx.query.tab === 'book' || ctx.query.tab === 'film') state.tab = ctx.query.tab;
+  const qTab = ctx.query.tab === 'book' || ctx.query.tab === 'film' ? ctx.query.tab : null;
+  // 通过链接 / 首页票根切换电影 ↔ 书籍时，重置筛选，避免把电影的筛选条件带到书架上
+  if (qTab && qTab !== state.tab) {
+    state.tab = qTab;
+    state.status = 'all'; state.year = 'all'; state.genre = 'all'; state.country = 'all';
+    state.creator = 'all'; state.minRating = 'all'; state.q = '';
+    resetLimit();
+  }
   if (ctx.query.view === 'list' || ctx.query.view === 'wall') state.view = ctx.query.view;
   searchBound = false;
 
@@ -303,6 +319,7 @@ export function mount(root, ctx) {
 
   const doSearch = debounce(() => {
     state.q = search ? search.value : '';
+    resetLimit();
     updateResults();
   }, 160);
   if (search) {
@@ -310,6 +327,7 @@ export function mount(root, ctx) {
     search.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         state.q = search.value;
+        resetLimit();
         updateResults();
       }
     });
@@ -330,8 +348,14 @@ export function mount(root, ctx) {
       if (state.tab === el.dataset.tab) return;
       state.tab = el.dataset.tab;
       state.status = 'all'; state.year = 'all'; state.genre = 'all'; state.country = 'all'; state.creator = 'all'; state.minRating = 'all'; state.q = '';
+      resetLimit();
       if (search) search.value = '';
       ctx.navigate(`/library?tab=${state.tab}`);
+      return;
+    }
+    if (action === 'lib-more') {
+      state.limit += PAGE_SIZE;
+      updateResults();
       return;
     }
     if (action === 'lib-view') {
@@ -353,6 +377,7 @@ export function mount(root, ctx) {
       state.q = '';
       if (search) search.value = '';
       state.sort = 'added';
+      resetLimit();
       panel.innerHTML = filterOptionsHTML();
       updateResults();
       return;
@@ -367,6 +392,7 @@ export function mount(root, ctx) {
       const sel = e.target.closest('select[data-filter]');
       if (!sel) return;
       state[sel.dataset.filter] = sel.value;
+      resetLimit();
       updateResults();
     });
   }

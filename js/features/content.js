@@ -27,7 +27,7 @@ export function openContentDetail(contentId) {
   const kind = c.content_type;
   const linkedNotes = db.journal.filter((j) => (j.links || []).some((l) => l.type === 'content' && l.id === contentId));
   const eids = c.external_ids || {};
-  const doubanUrl = eids.douban_url || (eids.douban_id ? `https://movie.douban.com/subject/${eids.douban_id}/` : '');
+  const doubanUrl = eids.douban_url || (eids.douban_id ? `https://${kind === 'book' ? 'book' : 'movie'}.douban.com/subject/${eids.douban_id}/` : '');
 
   let rating = rec.personal_rating || 0;
   let status = rec.status || defaultStatus(kind);
