@@ -232,6 +232,27 @@ export function render() {
     </div>`;
   }
 
+  if (!d.yearsWithData.length) {
+    return `<div class="page insights-page">
+      <div class="page-head">
+        <div>
+          <p class="kicker">Portrait · 数据画像</p>
+          <h1 class="page-title">你的文化<em>自画像</em></h1>
+        </div>
+        <div class="mode-switch"><a href="#/insights" class="active" aria-current="page">数据画像</a><a href="#/yearbook">年度年鉴</a></div>
+      </div>
+      <div class="empty">
+        <span class="empty-mark">画</span>
+        <h3>还没有可以画像的日期</h3>
+        <p>数据画像按「标记日期 / 看完日期」统计年份。你已经有 ${d.watched.length} 部电影、${d.read.length} 本书，但它们都还没有日期——补上日期（或导入带日期的豆瓣记录）后，这里会长出你的年度柱图、年代罗盘与口味迁徙。</p>
+        <div class="empty-actions">
+          <a class="btn btn-primary btn-sm" href="#/library">去收藏里补日期</a>
+          <a class="btn btn-line btn-sm" href="#/yearbook">看年度年鉴</a>
+        </div>
+      </div>
+    </div>`;
+  }
+
   const totalFilms = d.watched.length;
   const totalBooks = d.read.length;
 
