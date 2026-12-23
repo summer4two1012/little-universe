@@ -118,6 +118,9 @@ export function render(ctx) {
   const books = db.contents.filter((c) => c.content_type === 'book');
   const notes = db.journal;
 
+  const filmWantN = db.contents.filter((c) => c.content_type === 'film' && (getRecordForContent(c.id) || {}).status === 'want_to_watch').length;
+  const bookWantN = db.contents.filter((c) => c.content_type === 'book' && (getRecordForContent(c.id) || {}).status === 'want_to_read').length;
+
   const recentContents = [...db.contents]
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     .slice(0, 8);
@@ -175,6 +178,18 @@ export function render(ctx) {
         <span class="st-label">专题</span><span class="st-num">${db.collections.length}</span><span class="st-en">collections</span>
       </a>
     </section>
+
+    ${(filmWantN + bookWantN) > 0 ? `<section class="pick-band" aria-label="随机推荐">
+      <div class="pick-band-text">
+        <span class="kicker plain red">Pick · 今天看什么</span>
+        <p><b>${filmWantN}</b> 部电影、<b>${bookWantN}</b> 本书在「想看」里等你。不想挑？掷一次骰子，抽到不喜欢就换一部。</p>
+      </div>
+      <div class="pick-band-actions">
+        <a class="btn btn-ink btn-sm" href="#/pick?type=film&draw=1">${icon('shuffle', 15)} 抽一部电影</a>
+        <a class="btn btn-line btn-sm" href="#/pick?type=book&draw=1">${icon('shuffle', 15)} 抽一本书</a>
+        <a class="text-btn" href="#/pick">随机推荐页 →</a>
+      </div>
+    </section>` : ''}
 
     ${(() => {
       const watchedN = db.contents.filter((c) => c.content_type === 'film' && (getRecordForContent(c.id) || {}).status === 'watched').length;

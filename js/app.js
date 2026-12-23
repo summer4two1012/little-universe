@@ -9,6 +9,7 @@ import * as discover from './pages/discover.js';
 import * as ai from './pages/ai.js';
 import * as yearbook from './pages/yearbook.js';
 import * as insights from './pages/insights.js';
+import * as pick from './pages/pick.js';
 
 const NAV = [
   { key: 'home', path: '/home', label: '首页', icon: 'home' },
@@ -29,6 +30,7 @@ const ROUTES = [
   { re: /^\/ai$/, page: ai, key: 'ai', title: 'AI 助手' },
   { re: /^\/yearbook$/, page: yearbook, key: 'yearbook', title: '年度回顾' },
   { re: /^\/insights$/, page: insights, key: 'yearbook', title: '数据画像' },
+  { re: /^\/pick$/, page: pick, key: 'discover', title: '今天看什么' },
 ];
 
 let currentRoute = null;

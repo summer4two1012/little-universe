@@ -314,7 +314,7 @@ export function render() {
   };
 
   /* 09 书影同名 */
-  const pairChips = d.pairs.slice(0, 12).map((p) => `<button type="button" class="ins-pair" data-action="ins-open" data-id="${esc(p.film.id)}"><span class="ins-pair-tag">影</span>${esc(p.film.title)}<span class="ins-pair-x">×</span><span class="ins-pair-tag book">书</span>${esc(p.book.title)}</button>`).join('');
+  const pairChips = d.pairs.slice(0, 10).map((p) => `<button type="button" class="ins-pair" data-action="ins-open" data-id="${esc(p.film.id)}"><span class="ins-pair-tag">影</span>${esc(p.film.title)}<span class="ins-pair-x">×</span><span class="ins-pair-tag book">书</span>${esc(p.book.title)}</button>`).join('');
 
   const yearsSpan = d.yearsWithData.length ? `${d.yearsWithData[0].year}–${d.yearsWithData[d.yearsWithData.length - 1].year}` : '';
   const wantYears = (d.want.length / 3 / 52).toFixed(1);
@@ -355,29 +355,7 @@ export function render() {
       </section>
 
       <section class="ins-card">
-        <div class="ins-head"><span class="ins-no">03</span><h2>类型口味</h2><span class="en">Genres</span></div>
-        <p class="ins-lead">你看过的最多的类型是 <b>${esc(d.genres[0] ? d.genres[0][0] : '—')}</b>（${d.genres[0] ? d.genres[0][1] : 0} 部）。${d.genreAvg.length ? `但在打分上，平均分最高的是 <b>${esc(d.genreAvg[0][0])}</b>（${f1(d.genreAvg[0][1])} 分，${d.genreAvg[0][2]} 部）——你常看什么，和什么最打动你，是两回事。` : ''}</p>
-        <div class="ins-two-col">
-          <div>
-            <div class="ins-subhead">最常看的类型 <small>部数</small></div>
-            ${barRows(d.genres.slice(0, 10), { color: 'red', unit: '' })}
-          </div>
-          <div>
-            <div class="ins-subhead">平均分最高的类型 <small>我的评分均值（≥5 部）</small></div>
-            ${barRows(d.genreAvg.slice(0, 8).map(([g, a, n]) => [g, f1(a), ` (${n})`]), { color: 'sage', max: 5 })}
-          </div>
-        </div>
-      </section>
-
-      <section class="ins-card">
-        <div class="ins-head"><span class="ins-no">04</span><h2>你从哪些地方看电影</h2><span class="en">Where the Films Come From</span></div>
-        <p class="ins-lead">${d.watched.length} 部电影来自 <b>${d.countries.length}</b> 个国家和地区。<b>${esc(d.countries[0][0])}</b> 以 ${d.countries[0][1]} 部遥遥领先${d.countries[1] ? `，其后是 ${esc(d.countries[1][0])}（${d.countries[1][1]} 部）与 ${esc(d.countries[2][0])}（${d.countries[2][1]} 部）` : ''}。</p>
-        ${barRows(d.countries.slice(0, 10), { color: 'blue', total: countryTotal, linkFn: null })}
-        <p class="ins-note">按「国家 / 地区」拆分统计（一部合拍片会分别计入每个国家）。</p>
-      </section>
-
-      <section class="ins-card">
-        <div class="ins-head"><span class="ins-no">05</span><h2>年代罗盘</h2><span class="en">Decades</span></div>
+        <div class="ins-head"><span class="ins-no">03</span><h2>年代罗盘</h2><span class="en">Decades</span></div>
         <p class="ins-lead">你最常回到 <b>${esc((d.decades.slice().sort((a, b) => b[1] - a[1])[0] || ['—'])[0])}</b> 的电影${d.decadeAvg.length ? `；而平均分最高的是 <b>${esc(d.decadeAvg[0][0])}</b>（${f1(d.decadeAvg[0][1])} 分，${d.decadeAvg[0][2]} 部）——${parseInt(d.decadeAvg[0][0], 10) < 1970 ? '越老的片子，你越舍得给高分。' : '那个年代正好长在你的审美上。'}` : '。'}</p>
         <div class="ins-decades">
           ${d.decades.map(([dec, n]) => {
@@ -390,28 +368,55 @@ export function render() {
       </section>
 
       <section class="ins-card">
+        <div class="ins-head"><span class="ins-no">04</span><h2>类型口味</h2><span class="en">Genres</span></div>
+        <p class="ins-lead">你看过的最多的类型是 <b>${esc(d.genres[0] ? d.genres[0][0] : '—')}</b>（${d.genres[0] ? d.genres[0][1] : 0} 部）。${d.genreAvg.length ? `但在打分上，平均分最高的是 <b>${esc(d.genreAvg[0][0])}</b>（${f1(d.genreAvg[0][1])} 分，${d.genreAvg[0][2]} 部）——你常看什么，和什么最打动你，是两回事。` : ''}</p>
+        <div class="ins-two-col">
+          <div>
+            <div class="ins-subhead">最常看的类型 <small>部数</small></div>
+            ${barRows(d.genres.slice(0, 8), { color: 'red', unit: '' })}
+          </div>
+          <div>
+            <div class="ins-subhead">平均分最高的类型 <small>我的评分均值（≥5 部）</small></div>
+            ${barRows(d.genreAvg.slice(0, 6).map(([g, a, n]) => [g, f1(a), ` (${n})`]), { color: 'sage', max: 5 })}
+          </div>
+        </div>
+        <p class="ins-note">只统计规范类型名；豆瓣标签里混入的国家名、人名已排除。</p>
+      </section>
+
+      <section class="ins-card">
+        <div class="ins-head"><span class="ins-no">05</span><h2>你从哪些地方看电影</h2><span class="en">Where the Films Come From</span></div>
+        <p class="ins-lead">${d.watched.length} 部电影来自 <b>${d.countries.length}</b> 个国家和地区。<b>${esc(d.countries[0][0])}</b> 以 ${d.countries[0][1]} 部遥遥领先${d.countries[1] ? `，其后是 ${esc(d.countries[1][0])}（${d.countries[1][1]} 部）与 ${esc(d.countries[2][0])}（${d.countries[2][1]} 部）` : ''}。</p>
+        ${barRows(d.countries.slice(0, 8), { color: 'blue', total: countryTotal, linkFn: null })}
+        <p class="ins-note">按「国家 / 地区」拆分统计（一部合拍片会分别计入每个国家）。</p>
+      </section>
+
+      <section class="ins-card">
         <div class="ins-head"><span class="ins-no">06</span><h2>影人与作者</h2><span class="en">Directors & Authors</span></div>
         <p class="ins-lead">你的片单里出现最多的导演是 <b>${esc(d.directors[0] ? d.directors[0][0] : '—')}</b>${d.directors[0] ? `（${d.directors[0][1]} 部）` : ''}；书架上，<b>${esc(d.authors[0] ? d.authors[0][0] : '—')}</b> 是你读得最多的作者${d.authors[0] ? `（${d.authors[0][1]} 本）` : ''}。点名字可以去看 Ta 的全部作品。</p>
         <div class="ins-two-col">
           <div>
             <div class="ins-subhead">导演 · 看过最多的</div>
-            ${barRows(d.directors.slice(0, 10), { color: 'red', linkFn: (name) => `#/library?tab=film&creator=${encodeURIComponent(name)}` })}
+            ${barRows(d.directors.slice(0, 8), { color: 'red', linkFn: (name) => `#/library?tab=film&creator=${encodeURIComponent(name)}` })}
           </div>
           <div>
             <div class="ins-subhead">作者 · 读过最多的</div>
-            ${barRows(d.authors.slice(0, 8), { color: 'mustard', linkFn: (name) => `#/library?tab=book&creator=${encodeURIComponent(name)}` })}
+            ${barRows(d.authors.slice(0, 6), { color: 'mustard', linkFn: (name) => `#/library?tab=book&creator=${encodeURIComponent(name)}` })}
           </div>
         </div>
-      </section>
-
-      <section class="ins-card ins-wordcard">
-        <div class="ins-head"><span class="ins-no">07</span><h2>你写下的词</h2><span class="en">Words You Wrote</span></div>
-        <p class="ins-lead">从 ${reviews.length} 条短评与书评里，自动找出出现最多的词（去掉“电影”“导演”这类通用词）。它们拼起来，就是你的影评口吻。</p>
-        ${words.length ? `<div class="wordcloud">${cloudHTML}</div>` : '<p class="ins-note">短评还不够多，多写几条，这里就会长出你的词云。</p>'}
-        <p class="ins-note">按 2–4 字词组频次统计，纯本地计算；同一个词的不同语境没有被区分。</p>
+        <p class="ins-note">只展示前几名；点任意名字可在收藏里查看 Ta 的全部作品。</p>
       </section>
 
       <section class="ins-card">
+        <div class="ins-head"><span class="ins-no">07</span><h2>你写下的词</h2><span class="en">Words You Wrote</span></div>
+        <p class="ins-lead">从 ${reviews.length} 条短评与书评里，自动找出出现最多的词（去掉“电影”“导演”这类通用词）。它们拼起来，就是你的影评口吻。</p>
+        ${words.length ? `<div class="wordcloud">${words.slice(0, 26).map(([w, n], i) => {
+          const lv = n >= maxWord * 0.55 ? 4 : n >= maxWord * 0.3 ? 3 : n >= maxWord * 0.16 ? 2 : 1;
+          return `<span class="wc wc-c${i % 5} wc-s${lv}" title="${esc(w)} · 出现 ${n} 次">${esc(w)}</span>`;
+        }).join('')}</div>` : '<p class="ins-note">短评还不够多，多写几条，这里就会长出你的词云。</p>'}
+        <p class="ins-note">按 2–4 字词组频次统计，纯本地计算；同一个词的不同语境没有被区分。</p>
+      </section>
+
+      <section class="ins-card ins-wide">
         <div class="ins-head"><span class="ins-no">08</span><h2>口味的迁徙</h2><span class="en">A Shift of Taste</span></div>
         <p class="ins-lead">把最初五年（${d.early.from}–${d.early.to}，${d.early.n} 部）与最近五年（${d.recent.from}–${d.recent.to}，${d.recent.n} 部）并排放：${d.risenCountry ? `国家从「${esc(d.early.countries[0][0])}」的绝对主场，多了 <b>${esc(d.risenCountry[0])}</b> 的新位置` : '视野依然开阔'}${d.risenGenre ? `；类型上，<b>${esc(d.risenGenre[0])}</b> 悄悄挤进了前五。` : '。'}</p>
         <div class="ins-periods">
@@ -421,20 +426,25 @@ export function render() {
         </div>
         <p class="ins-note">百分比为该时期内的占比（一部片可计入多个类型）。</p>
       </section>
+
+      <section class="ins-card">
+        <div class="ins-head"><span class="ins-no">09</span><h2>同一个故事，两种讲法</h2><span class="en">Read &amp; Watched</span></div>
+        <p class="ins-lead">有 <b>${d.pairs.length}</b> 部作品你既读了书，又看了电影。它们是两份互为注释的文本——点一下可以看你的评分与短评。</p>
+        ${d.pairs.length ? `<div class="ins-pairs">${pairChips}</div>` : '<p class="ins-note">还没有书影同名的作品。</p>'}
+        <p class="ins-note">按书名 / 原名与片名 / 原名精确匹配得出；这里列出前 10 组，完整对读见「探索 → 从书页到银幕」专题。</p>
+      </section>
+
+      <section class="ins-card ins-wish">
+        <div class="ins-head"><span class="ins-no">10</span><h2>待看清单的重量</h2><span class="en">The Weight of Want</span></div>
+        <div class="ins-wish-nums">
+          <div><b>${d.want.length}</b><span>部电影 · 想看</span></div>
+          <div><b>${d.wantRead.length}</b><span>本书 · 想读</span></div>
+        </div>
+        <p class="ins-lead">如果每周看 3 部电影、每月读 1 本书，清空这张清单大约需要 <b>${wantYears} 年</b> 和 <b>${Math.max(1, Math.round(wantReadMonths / 12))} 年</b>。</p>
+        <p class="ins-note">待看清单不是任务。它只是你和未来的自己约好的一些下午——不知道从哪部开始的话，交给随机：</p>
+        <a class="btn btn-primary btn-sm" href="#/pick" style="align-self:flex-start">${icon('shuffle', 15)} 去随机抽一部</a>
+      </section>
     </div>
-
-    <section class="ins-card">
-      <div class="ins-head"><span class="ins-no">09</span><h2>同一个故事，两种讲法</h2><span class="en">Read &amp; Watched</span></div>
-      <p class="ins-lead">有 <b>${d.pairs.length}</b> 部作品你既读了书，又看了电影。它们是两份互为注释的文本——点一下可以看你的评分与短评。</p>
-      ${d.pairs.length ? `<div class="ins-pairs">${pairChips}</div>` : '<p class="ins-note">还没有书影同名的作品。</p>'}
-      <p class="ins-note">按书名 / 原名与片名 / 原名精确匹配得出；可以在「探索 → 从书页到银幕」专题里对读。</p>
-    </section>
-
-    <section class="ins-card ins-wish">
-      <div class="ins-head"><span class="ins-no">10</span><h2>待看清单的重量</h2><span class="en">The Weight of Want</span></div>
-      <p class="ins-lead">你想看 <b>${d.want.length}</b> 部电影、想读 <b>${d.wantRead.length}</b> 本书。如果每周看 3 部电影、每月读 1 本书，清空这张清单大约需要 <b>${wantYears} 年</b> 和 <b>${Math.max(1, Math.round(wantReadMonths / 12))} 年</b>。</p>
-      <p class="ins-note">待看清单不是任务。它只是你和未来的自己约好的一些下午。</p>
-    </section>
 
     <div class="storage-note">${icon('info', 14)}<span>以上图表全部由本机数据实时计算（纯本地统计，无大模型、无联网），只统计「看过」的电影与「读过」的书；想看 / 想读只计入待看清单。</span></div>
   </div>`;
