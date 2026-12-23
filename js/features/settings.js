@@ -5,6 +5,17 @@ import {
   removeSampleData, clearAllData, storageInfo, getRecordForContent,
 } from '../store.js';
 import { openModal, confirmDialog, toast, esc, icon } from '../ui.js';
+import {
+  getSyncConfig, saveSyncConfig, fetchCloud, cloudPull, cloudPush, cloudDirty, scheduleAutoPush,
+} from './cloud.js';
+
+function fmtCloudTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 
 function downloadFile(name, content, mime = 'application/json') {
   const blob = new Blob([content], { type: `${mime};charset=utf-8` });
@@ -31,14 +42,45 @@ export function openSettings() {
   const sampleCount = db.records.filter((r) => r.source === 'sample').length;
   const percent = Math.min(100, Math.max(1, Math.round((info.bytes / (5 * 1024 * 1024)) * 100)));
 
+  const cfg = getSyncConfig();
   const body = `
     <div class="set-section">
       <h4>${icon('lock', 17)} 数据保存在哪里</h4>
-      <p>这一版是纯静态网页，没有服务器。你的收藏、评分、手记、专题全部保存在<b>当前这个浏览器</b>的 localStorage 里：不会自动跨设备同步，清理浏览器数据或换设备后可能丢失，请定期导出备份。</p>
+      <p>这一版是纯静态网页，没有自己的服务器。你的收藏、评分、手记、专题保存在<b>当前浏览器的 localStorage</b> 里；同时会从本站的云端快照（<code>data/live.json</code>）<b>自动读取最新数据</b>——换设备、清缓存后重新打开链接即可恢复（详见下方「云端同步」）。</p>
       <div>
         <div class="storage-meter" title="约占浏览器 5MB 本地存储的 ${percent}%"><i style="width:${percent}%"></i></div>
-        <p style="margin-top:5px;font-size:11.5px;color:var(--faint)">已用约 ${kb} KB（${esc(info.films)} 部电影 · ${esc(info.books)} 本书 · ${esc(info.journal)} 条手记 · ${esc(info.collections)} 个专题）${info.memoryOnly ? ' · ⚠️ 当前环境无法写入本地存储，刷新会丢失' : ''}</p>
+        <p style="margin-top:5px;font-size:11.5px;color:var(--faint)">已用约 ${kb} KB（${esc(info.films)} 部电影 · ${esc(info.books)} 本书 · ${esc(info.games || 0)} 款游戏 · ${esc(info.journal)} 条手记 · ${esc(info.collections)} 个专题）${info.memoryOnly ? ' · ⚠️ 当前环境无法写入本地存储，刷新会丢失' : ''}</p>
       </div>
+    </div>
+
+    <div class="set-section" id="set-cloud">
+      <h4>${icon('cloud', 17)} 云端同步（跨设备）</h4>
+      <p>最新数据快照放在本站仓库的 <code>data/live.json</code>：<b>任何设备打开这个链接都会自动读取云端最新数据</b>，不需要登录。想把本机的新改动（随手记、评分等）上传到云端，才需要在这里填一次 GitHub 令牌。</p>
+      <p class="set-cloud-status" id="set-cloud-status">正在检查云端…</p>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary btn-sm" data-act="cloud-push">${icon('upload', 14)} 上传本机到云端</button>
+        <button type="button" class="btn btn-line btn-sm" data-act="cloud-pull">${icon('download', 14)} 从云端拉取最新（覆盖本机）</button>
+      </div>
+      <details class="ai-config" id="set-cloud-cfg" style="margin-top:10px">
+        <summary>同步设置（GitHub 令牌 / 自动上传）<span class="chev">${icon('chevron', 16)}</span></summary>
+        <div class="ai-config-body">
+          <div class="field">
+            <label for="set-cloud-token">GitHub 令牌 <span>只保存在这台设备的浏览器里，不会写进备份</span></label>
+            <input class="input" id="set-cloud-token" type="password" placeholder="${cfg.token ? `已保存（尾号 ${esc(cfg.token.slice(-4))}）· 输入新令牌可替换` : '粘贴 GitHub 令牌'}" autocomplete="off">
+            <span class="hint">建议在 GitHub → Settings → Developer settings → Fine-grained tokens 生成：Repository access 只选本仓库，Permissions → Contents 设为 Read and write。</span>
+          </div>
+          <label class="checkline" style="margin:6px 0"><input type="checkbox" id="set-cloud-auto" ${cfg.auto ? 'checked' : ''}> <span>自动上传：本机有改动后约 8 秒自动推到云端</span></label>
+          <div class="detail-row2">
+            <div class="field"><label for="set-cloud-repo">仓库（owner/name）</label><input class="input input-sm" id="set-cloud-repo" value="${esc(cfg.repo)}" autocomplete="off"></div>
+            <div class="field"><label for="set-cloud-path">文件路径</label><input class="input input-sm" id="set-cloud-path" value="${esc(cfg.path)}" autocomplete="off"></div>
+          </div>
+          <div class="btn-row" style="margin-top:8px">
+            <button type="button" class="btn btn-primary btn-sm" data-act="cloud-save">保存同步设置</button>
+            ${cfg.token ? '<button type="button" class="btn btn-ghost btn-sm" data-act="cloud-clear-token">清除令牌</button>' : ''}
+          </div>
+        </div>
+      </details>
+      <p class="hint" style="font-size:11.5px;color:var(--faint);line-height:1.7">隐私提示：云端文件放在公开仓库里，任何拿到链接或仓库地址的人都能读到你的收藏与短评。如果介意，请告诉我改成私密方案（只用自己的备份文件搬运）。</p>
     </div>
 
     <div class="set-section">
@@ -98,7 +140,7 @@ export function openSettings() {
       <p>会删除所有收藏、手记、专题和设置（包括已填的 AI 接口配置）。清空后几秒内可以点底部提示条撤销；超过时间就只能靠你导出的备份恢复了。</p>
       <div class="btn-row"><button type="button" class="btn btn-danger btn-sm" data-act="clear-all">清空全部数据…</button></div>
     </div>
-    <p class="hint" style="font-size:11px;color:var(--faint);text-align:center">Little Universe · 个人文化档案馆 · 第一版 v1.0.0</p>
+    <p class="hint" style="font-size:11px;color:var(--faint);text-align:center">Little Universe · 个人文化档案馆 · v1.7.0</p>
   `;
 
   let ref;
@@ -111,10 +153,101 @@ export function openSettings() {
     onMount: ({ modal, close }) => {
       modal.querySelector('[data-act="done"]').addEventListener('click', () => close());
 
+      /* ---------- 云端同步：状态 / 上传 / 拉取 / 设置 ---------- */
+      const cloudStatusEl = modal.querySelector('#set-cloud-status');
+      const paintCloudStatus = async () => {
+        if (!cloudStatusEl) return;
+        cloudStatusEl.textContent = '正在检查云端…';
+        const c = getSyncConfig();
+        const dirty = cloudDirty();
+        try {
+          const res = await fetchCloud({ token: c.token || '', timeout: 9000 });
+          if (!res || !res.data) {
+            cloudStatusEl.innerHTML = '云端还没有数据文件 · 本机有 <b>' + getDB().contents.length + '</b> 部作品（填好令牌后点「上传本机到云端」发布）';
+            return;
+          }
+          const cloud = res.data;
+          const cloudAt = (cloud.meta && cloud.meta.updatedAt) || '';
+          const parts = [
+            `云端最新：<b>${esc(fmtCloudTime(cloudAt))}</b> · ${esc(cloud.contents.length)} 部作品`,
+            dirty ? '本机有<b>未上传</b>的改动' : '本机已是最新',
+            c.token ? `令牌已保存（尾号 ${esc(c.token.slice(-4))}）` : '未填令牌（只能读取云端）',
+          ];
+          cloudStatusEl.innerHTML = parts.join(' · ');
+        } catch (err) {
+          cloudStatusEl.textContent = `读取云端失败：${err && err.message ? err.message : '网络错误'}`;
+        }
+      };
+      paintCloudStatus();
+
       modal.addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-act]');
         if (!btn) return;
         const act = btn.dataset.act;
+
+        if (act === 'cloud-save') {
+          const tokenInput = modal.querySelector('#set-cloud-token');
+          const patch = {
+            auto: !!modal.querySelector('#set-cloud-auto').checked,
+            repo: modal.querySelector('#set-cloud-repo').value.trim() || 'summer4two1012/little-universe',
+            path: modal.querySelector('#set-cloud-path').value.trim() || 'data/live.json',
+          };
+          if (tokenInput && tokenInput.value.trim()) patch.token = tokenInput.value.trim();
+          saveSyncConfig(patch);
+          if (tokenInput) tokenInput.value = '';
+          toast('同步设置已保存', { icon: 'check' });
+          paintCloudStatus();
+          if (getSyncConfig().token && getSyncConfig().auto && cloudDirty()) scheduleAutoPush();
+          return;
+        }
+        if (act === 'cloud-clear-token') {
+          saveSyncConfig({ token: '' });
+          toast('已清除这台设备上的 GitHub 令牌');
+          close();
+          setTimeout(() => openSettings(), 80);
+          return;
+        }
+        if (act === 'cloud-push') {
+          const c = getSyncConfig();
+          if (!c.token) {
+            const d = modal.querySelector('#set-cloud-cfg');
+            if (d) d.open = true;
+            toast('先填写并保存 GitHub 令牌，才能上传到云端', { icon: 'info' });
+            const ti = modal.querySelector('#set-cloud-token');
+            if (ti) ti.focus();
+            return;
+          }
+          const old = btn.innerHTML;
+          btn.disabled = true; btn.innerHTML = '正在上传…';
+          const r = await cloudPush();
+          btn.disabled = false; btn.innerHTML = old;
+          if (r.ok) toast('已上传到云端，其他设备打开即是最新', { icon: 'check' });
+          else toast(`上传失败：${r.reason || '请检查令牌与网络'}`, { icon: 'info', duration: 5500 });
+          paintCloudStatus();
+          return;
+        }
+        if (act === 'cloud-pull') {
+          const ok = await confirmDialog({
+            title: '用云端数据覆盖本机？',
+            message: '会从云端拉取最新数据并<b>覆盖本机当前全部内容</b>（本机还没上传的改动会丢失）。',
+            confirmText: '拉取并覆盖',
+            danger: true,
+          });
+          if (!ok) return;
+          try {
+            const r = await cloudPull({ force: true });
+            if (r && r.ok && r.action === 'adopted') {
+              close();
+              toast(`已拉取云端最新数据：${r.contents} 部作品`, { icon: 'check' });
+            } else {
+              toast(r && r.reason ? r.reason : '云端还没有数据', { icon: 'info' });
+              paintCloudStatus();
+            }
+          } catch (err) {
+            toast(`拉取失败：${err && err.message ? err.message : '网络错误'}`, { icon: 'info' });
+          }
+          return;
+        }
 
         if (act === 'export-json') {
           downloadFile(`little-universe-backup-${stamp()}.json`, JSON.stringify(exportData(), null, 2), 'application/json');

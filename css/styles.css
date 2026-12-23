@@ -2054,3 +2054,63 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .fresh-banner .fb-text svg { flex: none; margin-top: 2px; color: var(--red-deep); }
 .fresh-banner .fb-text b { display: block; color: var(--ink); font-size: 13.5px; }
 .fresh-banner .fb-text span { display: block; font-size: 12px; color: var(--ink-2); }
+
+/* 首次载入云端数据时的占位 */
+.boot-loading {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 60vh; color: var(--muted); font-size: 14px; letter-spacing: .04em;
+}
+.boot-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); animation: bootPulse 1s ease-in-out infinite; }
+@keyframes bootPulse { 0%, 100% { transform: scale(.7); opacity: .45; } 50% { transform: scale(1.15); opacity: 1; } }
+
+/* 云端同步状态 */
+.set-cloud-status {
+  margin: 8px 0 10px; padding: 8px 10px;
+  background: var(--paper); border: 1px solid var(--line-2); border-radius: 8px;
+  font-size: 12px; line-height: 1.7; color: var(--ink-2); word-break: break-word;
+}
+.set-cloud-status b { color: var(--red-deep); }
+#set-cloud code { font-family: var(--latin); font-size: 11.5px; background: var(--paper-3); padding: 0 4px; border-radius: 4px; }
+
+/* ==========================================================================
+   手机端优化（≤ 600px）
+   ========================================================================== */
+body { -webkit-tap-highlight-color: transparent; }
+button, a, [role="button"], .chip, .tag { touch-action: manipulation; }
+
+@media (max-width: 600px) {
+  /* 手机上没有 Ctrl / ⌘ 快捷键：隐藏键盘提示，主按钮占满一行更好点 */
+  .capture-foot .capture-hint,
+  .composer-foot .hint { display: none; }
+  .capture-foot .btn-primary { flex: 1; min-height: 46px; font-size: 15px; }
+  .composer-foot > div { flex: 1; }
+  .composer-foot .btn-primary { flex: 1; min-height: 46px; font-size: 15px; }
+  .composer-foot .btn-ghost { min-height: 46px; }
+
+  /* 触控目标稍微放大 */
+  .btn { min-height: 42px; }
+  .btn-sm { min-height: 38px; }
+  .chip, .tag-filter { min-height: 36px; }
+  .tab { min-height: 48px; }
+  .icon-btn { width: 44px; height: 44px; }
+
+  /* 手机上略微收紧大标题与留白，让内容更早出现 */
+  .hero-title { font-size: 34px; line-height: 1.28; }
+  .page-title { font-size: 34px; }
+  .page-head { margin-bottom: 18px; }
+  .home-hero { margin-bottom: 18px; }
+  .pick-band { padding: 13px 14px; }
+  .pick-band-actions { width: 100%; }
+  .pick-band-actions .btn { flex: 1 1 calc(50% - 6px); }
+  .pick-band-actions .text-btn { flex: 1 1 100%; text-align: right; }
+
+  /* 弹层：底部抽屉更贴近手机习惯 */
+  .modal { border-radius: 18px 18px 0 0; max-height: 92vh; }
+  .modal-foot { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .modal-foot .btn { min-height: 44px; }
+
+  /* 收藏：搜索栏在手机上占满一行，筛选/视图按钮不挤 */
+  .lib-toolbar { flex-wrap: wrap; }
+  .lib-toolbar .search-box { flex: 1 1 100%; }
+  .lib-toolbar .filter-toggle { flex: 1; justify-content: center; }
+}

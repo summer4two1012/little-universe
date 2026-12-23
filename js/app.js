@@ -1,7 +1,8 @@
 // Little Universe · 应用入口：路由、导航、渲染调度
 
 import { initStore, subscribe, isMemoryOnly, getDB } from './store.js';
-import { $, esc } from './ui.js';
+import { $, esc, toast } from './ui.js';
+import { cloudPull, scheduleAutoPush, getSyncConfig } from './features/cloud.js';
 import * as home from './pages/home.js';
 import * as library from './pages/library.js';
 import * as journal from './pages/journal.js';
@@ -149,15 +150,55 @@ function renderRoute({ scroll = true } = {}) {
   lastPath = path;
 }
 
-function boot() {
+async function boot() {
+  let hadLocal = false;
+  try { hadLocal = !!localStorage.getItem('little-universe.db.v1'); } catch { hadLocal = false; }
   initStore();
   buildNav();
+
+  // 云端同步开关：?nosync=1 或同步配置 disabled 时跳过（测试 / 离线用）
+  let noSync = false;
+  try { noSync = new URLSearchParams(location.search).has('nosync') || !!getSyncConfig().disabled; } catch { noSync = false; }
+
+  const app = $('#app');
+  // 全新访客（本机没有数据）：先从云端载入最新数据，避免先闪一下初始样例
+  if (!hadLocal && !noSync) {
+    if (app) app.innerHTML = '<div class="boot-loading"><span class="boot-dot"></span>正在载入最新数据…</div>';
+    try {
+      const r = await cloudPull({ timeout: 6000 });
+      if (r && r.action === 'adopted') console.info('[LU cloud] loaded from cloud:', r.contents);
+    } catch (e) {
+      console.warn('[LU cloud] initial pull failed:', e && e.message);
+    }
+  }
+
   renderRoute({ scroll: true });
 
   window.addEventListener('hashchange', () => renderRoute({ scroll: true }));
 
-  // 数据变更后重绘当前页面（保持滚动位置）
-  subscribe(() => refreshPage({ scroll: false }));
+  // 数据变更后重绘当前页面（保持滚动位置），并在开启自动同步时把改动推到云端
+  subscribe(() => {
+    refreshPage({ scroll: false });
+    scheduleAutoPush();
+  });
+
+  // 已有本机数据：后台检查云端是否有更新（云端更新且本机没有未上传改动时自动采用）
+  if (hadLocal && !noSync) {
+    cloudPull({ timeout: 12000 }).then((r) => {
+      if (r && r.action === 'adopted') {
+        refreshPage({ scroll: false });
+        toast('已同步云端最新数据', { icon: 'check' });
+      } else if (r && r.action === 'skipped-dirty') {
+        console.info('[LU cloud] 云端有更新，但本机有未上传的改动——可在 设置 → 云端同步 里选择上传或拉取');
+      }
+    }).catch((e) => console.warn('[LU cloud] pull failed:', e && e.message));
+  }
+
+  window.addEventListener('lu:cloud-synced', (e) => {
+    const d = e.detail || {};
+    if (d.action === 'pushed') toast('已上传到云端，其他设备打开即是最新', { icon: 'check' });
+    else if (d.action === 'push-failed') toast(`云端上传失败：${d.reason || '请检查令牌'}`, { icon: 'info', duration: 5000 });
+  });
 
   window.addEventListener('lu:storage-error', () => {
     const app = $('#app');

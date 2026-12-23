@@ -843,6 +843,40 @@ export function restoreBackup(obj) {
   };
 }
 
+/** 是否是「全新设备」的初始样例数据（9 部样例电影 + 3 个样例专题 + 没有手记） */
+export function isFreshSeed(dbArg) {
+  const d = dbArg || db;
+  if (!d) return false;
+  return d.contents.length > 0
+    && d.contents.every((c) => String(c.id).startsWith('film-sample-'))
+    && d.collections.every((c) => c.source === 'sample')
+    && d.journal.length === 0;
+}
+
+/**
+ * 采用云端数据（整份替换本机数据），并把云端版本时间记为本机基准（cloudBaseAt）。
+ * 之后本机再有修改（meta.updatedAt 变新）就会被视为「有未上传的改动」。
+ */
+export function adoptCloud(obj) {
+  const normalized = normalizeBackup(obj);
+  const cloudAt = (obj && obj.meta && obj.meta.updatedAt) || '';
+  normalized.meta.cloudBaseAt = cloudAt;
+  normalized.meta.cloudPulledAt = nowISO();
+  db = normalized;
+  lastDeleted = null;
+  syncReviewEntriesIn(db);
+  emit();
+  return { contents: db.contents.length, updatedAt: cloudAt };
+}
+
+/** 上传到云端成功后，记录云端基准时间（不触发重绘） */
+export function setCloudBase(at) {
+  if (!db) return;
+  db.meta.cloudBaseAt = String(at || '');
+  db.meta.cloudPushedAt = nowISO();
+  persist();
+}
+
 /* ------------------------------------------------------------------ */
 /* 批量导入（豆瓣 CSV / JSON）                                          */
 /* ------------------------------------------------------------------ */

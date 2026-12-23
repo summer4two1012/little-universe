@@ -1,7 +1,7 @@
 // Little Universe · 首页：个人宇宙的入口
 
 import {
-  getDB, logReview, getRecordForContent, getContent, getCollection, getCollectionItems,
+  getDB, logReview, getRecordForContent, getContent, getCollection, getCollectionItems, isFreshSeed,
 } from '../store.js';
 import { esc, fmtDate, toast, icon, todayISO } from '../ui.js';
 import { REVIEW_KINDS } from '../data/presets.js';
@@ -134,11 +134,8 @@ export function render(ctx) {
   const recentContents = [...db.contents]
     .sort((a, b) => String(recentStamp(b)).localeCompare(String(recentStamp(a))))
     .slice(0, 8);
-  // 全新设备（只有初始样例数据）：提示数据不会跟着链接走，引导恢复备份
-  const isFreshSeed = db.contents.length > 0
-    && db.contents.every((c) => String(c.id).startsWith('film-sample-'))
-    && db.collections.every((c) => c.source === 'sample')
-    && db.journal.length === 0;
+  // 全新设备（只有初始样例数据，且云端也没有拿到数据）：提示并引导恢复备份
+  const freshDevice = isFreshSeed(db);
   const recentNotes = [...notes]
     .sort((a, b) => String(b.entry_date || b.created_at).localeCompare(String(a.entry_date || a.created_at)))
     .slice(0, 3);
@@ -150,8 +147,8 @@ export function render(ctx) {
     : Array.from({ length: 3 }, (_, i) => allCols[(dayIdx + i) % allCols.length]);
 
   return `<div class="page home-page">
-    ${isFreshSeed ? `<section class="fresh-banner" aria-label="提示">
-      <div class="fb-text">${icon('info', 17)}<div><b>这台设备还没有你的数据，现在显示的是初始样例。</b><span>数据只保存在各自设备的浏览器里，不会跟着链接走。如果你在电脑上用过，请在右上角 ⚙ 设置 → 从 JSON 备份恢复，选择之前导出的备份文件（例如 little-universe-backup-2026-12-23-v4.json）。</span></div></div>
+    ${freshDevice ? `<section class="fresh-banner" aria-label="提示">
+      <div class="fb-text">${icon('info', 17)}<div><b>这台设备还没有你的数据，现在显示的是初始样例。</b><span>请检查网络后刷新页面（会自动从云端载入最新数据）；也可以点右上角 ⚙ 设置 → 从 JSON 备份恢复，选择之前导出的备份文件。</span></div></div>
       <button type="button" class="btn btn-primary btn-sm" data-action="fresh-open-settings">去恢复备份</button>
     </section>` : ''}
     <section class="home-hero">

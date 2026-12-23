@@ -1,7 +1,7 @@
 // Little Universe · Service Worker
 // 缓存应用外壳，让 PWA 在离线时至少能打开基础界面（数据仍在本机 localStorage / 内存中）。
 
-const CACHE_NAME = 'little-universe-shell-v1.6.1';
+const CACHE_NAME = 'little-universe-shell-v1.7.0';
 
 const APP_SHELL = [
   './',
@@ -24,6 +24,7 @@ const APP_SHELL = [
   './js/features/content.js',
   './js/features/importer.js',
   './js/features/settings.js',
+  './js/features/cloud.js',
   './js/features/local-search.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -64,6 +65,12 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // 第三方请求（例如用户自配的大模型接口）不缓存
+
+  // 云端数据快照：永远走网络（不缓存，避免读到旧数据）；离线时才回退到已有缓存
+  if (url.pathname.endsWith('/data/live.json')) {
+    event.respondWith(fetch(req).catch(() => caches.match(req)));
+    return;
+  }
 
   // 页面导航：网络优先，离线时回退到缓存的 index.html
   if (req.mode === 'navigate') {
