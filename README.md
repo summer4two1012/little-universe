@@ -2,7 +2,7 @@
 
 > 一个属于个人的文化档案馆：收藏电影、书籍、灵感、生活片段与探索轨迹，并通过本地检索帮你在它们之间发现联系。
 
-第一版（v1.6.0）是一个 **纯静态、手机优先的响应式网页 / PWA**：没有任何后端与构建步骤，所有数据保存在浏览器本地，可以直接部署到任意 HTTPS 静态托管（GitHub Pages、Netlify、Cloudflare Pages、自己的服务器等）。
+第一版（v1.6.1）是一个 **纯静态、手机优先的响应式网页 / PWA**：没有任何后端与构建步骤，所有数据保存在浏览器本地，可以直接部署到任意 HTTPS 静态托管（GitHub Pages、Netlify、Cloudflare Pages、自己的服务器等）。
 
 **在线访问（GitHub Pages，HTTPS）：** https://summer4two1012.github.io/little-universe/
 
@@ -207,4 +207,4 @@ server {
 
 ---
 
-*Little Universe · 个人文化档案馆 · v1.6.0*
+*Little Universe · 个人文化档案馆 · v1.6.1*

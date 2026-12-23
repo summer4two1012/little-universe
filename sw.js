@@ -1,7 +1,7 @@
 // Little Universe · Service Worker
 // 缓存应用外壳，让 PWA 在离线时至少能打开基础界面（数据仍在本机 localStorage / 内存中）。
 
-const CACHE_NAME = 'little-universe-shell-v1.6.0';
+const CACHE_NAME = 'little-universe-shell-v1.6.1';
 
 const APP_SHELL = [
   './',
